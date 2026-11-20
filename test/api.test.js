@@ -1,0 +1,435 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { loadConfig, ROOT } from '../src/config.js';
+import { createApp } from '../src/server.js';
+
+let app, base, tmp, adminJar;
+const KEY = crypto.randomBytes(32).toString('base64');
+
+const PDF = Buffer.concat([Buffer.from('%PDF-1.4\nSECRET-CONTENT-12345\n'), crypto.randomBytes(200)]);
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(100)]);
+
+// client HTTP amb "cookie jar" simple
+function client() {
+  const jar = {};
+  const call = async (method, url, body, { headers = {}, raw = false } = {}) => {
+    const h = { 'X-Requested-With': 'fetch', ...headers };
+    if (Object.keys(jar).length) h.Cookie = Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
+    let payload = body;
+    if (body && !raw && !(body instanceof Buffer)) {
+      payload = JSON.stringify(body);
+      h['Content-Type'] = 'application/json';
+    }
+    const res = await fetch(base + url, { method, headers: h, body: payload, redirect: 'manual' });
+    for (const c of res.headers.getSetCookie?.() ?? []) {
+      const [pair] = c.split(';');
+      const i = pair.indexOf('=');
+      const k = pair.slice(0, i);
+      const v = pair.slice(i + 1);
+      if (/Max-Age=0/i.test(c)) delete jar[k];
+      else jar[k] = v;
+    }
+    const type = res.headers.get('content-type') ?? '';
+    const data = type.includes('json') ? await res.json() : Buffer.from(await res.arrayBuffer());
+    return { status: res.status, data, headers: res.headers };
+  };
+  return { call, jar };
+}
+
+const validForm = (email) => ({
+  tutor: {
+    tutor_nom: 'Anna', tutor_cognoms: 'Puig Roca', telefon_1: '600111222', adreca_carrer: 'Carrer Major 1',
+    adreca_ciutat: 'Vilanova i la Geltrú', adreca_codi_postal: '08800', adreca_provincia: 'Barcelona',
+  },
+  participant: {
+    infant_nom: 'Pau', infant_cognoms: 'Serra Puig', data_naixement: '2016-05-10', talla_samarreta: '10',
+    dni_nie: '', num_cat_salut: 'SEPA1234567890', escola_i_curs: 'Escola Mar, 4t', te_malaltia: true,
+    malaltia_detall: 'Al·lèrgia a les nous', cartilla_vacunacio_dia: true, sap_nedar: true, apte_esport: true, ve_amb_grup: false,
+  },
+  logistics: { servei_acollida: true, pot_marxar_sol: false, adults_autoritzats: [{ nom_complet: 'Joan Puig', dni: '12345678Z', relacio: 'Avi' }] },
+  calendar: {
+    tipus_casal: 'MATÍ C.VELA', setmanes_mati: ['w01', 'w02'], setmanes_tarda: ['w01'], requereix_dinar: true,
+    dinar_setmanes_completes: ['w01', 'w02'], dinar_dies_concrets: ['2026-07-07', '2026-07-08', '2026-07-09', '2026-06-23'],
+  },
+  es_familia_monoparental: false,
+  consents: { accepta_privacitat: true, accepta_salut: true, accepta_newsletter: false },
+});
+
+before(async () => {
+  tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'casals-'));
+  const config = loadConfig({
+    STORAGE_DIR: tmp, ENCRYPTION_KEY: KEY, PORT: '0', ADMIN_EMAIL: 'admin@rocroi.test', ADMIN_PASSWORD: 'admin-password-123', COOKIE_SECURE: 'false', REGISTER_LIMIT_PER_HOUR: '1000',
+  });
+  const catalog = JSON.parse(await fs.readFile(config.catalogFile, 'utf8'));
+  for (const t of Object.values(catalog.tariffs.mati)) t.per_week = 100;
+  catalog.tariffs.tarda.per_week = 40;
+  app = await createApp(config, { catalog });
+  await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${app.server.address().port}`;
+  adminJar = client();
+  const r = await adminJar.call('POST', '/api/auth/login', { email: 'admin@rocroi.test', password: 'admin-password-123' });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.user.role, 'admin');
+});
+
+after(async () => {
+  await new Promise((r) => app.server.close(r));
+  await fs.rm(tmp, { recursive: true, force: true });
+});
+
+async function newTutor(email) {
+  const c = client();
+  const r = await c.call('POST', '/api/auth/register', { email, password: 'una-contrasenya-llarga', name: 'Anna' });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  return c;
+}
+
+test('sense sessió: 401; sense capçalera CSRF: 403; catàleg públic', async () => {
+  const c = client();
+  assert.equal((await c.call('GET', '/api/inscriptions')).status, 401);
+  assert.equal((await c.call('POST', '/api/auth/login', { email: 'a@b.cat', password: 'x' }, { headers: { 'X-Requested-With': '' } })).status, 403);
+  const cat = await c.call('GET', '/api/catalog');
+  assert.equal(cat.status, 200);
+  assert.equal(cat.data.weeks.length, 11);
+  assert.equal(cat.data.docs.length, 6);
+});
+
+test('cap fitxer de /storage és accessible per URL pública (ni per path traversal)', async () => {
+  const c = client();
+  for (const p of ['/storage/data/users.json', '/data/users.json', '/../storage/data/users.json', '/%2e%2e/storage/data/users.json', '/..%2fstorage%2fdata%2fusers.json']) {
+    const r = await c.call('GET', p);
+    assert.ok([400, 404].includes(r.status), `${p} -> ${r.status}`);
+  }
+  const root = await c.call('GET', '/');
+  assert.ok(['200', '404'].includes(String(root.status)));
+});
+
+test('registre, sessió, logout i login incorrecte', async () => {
+  const c = await newTutor('login@test.cat');
+  assert.equal((await c.call('GET', '/api/auth/me')).data.user.email, 'login@test.cat');
+  await c.call('POST', '/api/auth/logout', {});
+  assert.equal((await c.call('GET', '/api/auth/me')).data.user, null);
+  assert.equal((await c.call('POST', '/api/auth/login', { email: 'login@test.cat', password: 'mala-contrasenya-1' })).status, 401);
+  assert.equal((await c.call('POST', '/api/auth/login', { email: 'login@test.cat', password: 'una-contrasenya-llarga' })).status, 200);
+  assert.equal((await c.call('POST', '/api/auth/register', { email: 'login@test.cat', password: 'una-contrasenya-llarga' })).status, 409);
+  assert.equal((await client().call('POST', '/api/auth/register', { email: 'x@y.cat', password: 'curta' })).status, 400);
+});
+
+test('flux complet: esborrany, preus, dinars, enviament i xifratge en repòs', async () => {
+  const c = await newTutor('flux@test.cat');
+  const created = await c.call('POST', '/api/inscriptions', {});
+  assert.equal(created.status, 201);
+  const id = created.data.inscription.id;
+  assert.equal(created.data.inscription.tutor.email, 'flux@test.cat');
+
+  // enviar un esborrany buit -> 422 amb errors per camp
+  const bad = await c.call('POST', `/api/inscriptions/${id}/submit`, {});
+  assert.equal(bad.status, 422);
+  assert.ok(bad.data.error.details.errors['tutor.telefon_1']);
+  assert.ok(bad.data.error.details.errors['participant.infant_nom']);
+  assert.ok(bad.data.error.details.errors['consents.accepta_salut']);
+
+  const patched = await c.call('PATCH', `/api/inscriptions/${id}`, validForm());
+  assert.equal(patched.status, 200, JSON.stringify(patched.data));
+  const eco = patched.data.inscription.economy;
+  // matí: 2*100, tarda: 1*40, dinars: 2 setmanes*48 + 3 dies*11 (el 23/06 és dins la setmana completa w01 i s'ignora)
+  assert.equal(eco.suma_matins, 200);
+  assert.equal(eco.suma_tardes, 40);
+  assert.equal(eco.preu_casal, 240);
+  assert.equal(eco.suma_dinars, 2 * 48 + 3 * 11);
+  assert.equal(eco.valor_total, 240 + 96 + 33);
+  assert.equal(eco.pendent_de_pagament, eco.valor_total);
+  assert.deepEqual(patched.data.inscription.calendar.dinar_dies_concrets, ['2026-07-07', '2026-07-08', '2026-07-09']);
+  // l'email no es pot canviar (vinculat al compte)
+  const em = await c.call('PATCH', `/api/inscriptions/${id}`, { tutor: { email: 'altre@test.cat' } });
+  assert.equal(em.data.inscription.tutor.email, 'flux@test.cat');
+
+  const sub = await c.call('POST', `/api/inscriptions/${id}/submit`, {});
+  assert.equal(sub.status, 200, JSON.stringify(sub.data));
+  assert.equal(sub.data.inscription.status, 'submitted');
+  assert.ok(sub.data.inscription.consents.accepta_salut.ts);
+  assert.ok(sub.data.inscription.consents.accepta_salut.ip);
+
+  // xifratge en repòs: cap dada sensible en clar dins el JSON
+  const dir = path.join(tmp, 'data', 'inscriptions');
+  const [file] = (await fs.readdir(dir)).filter((n) => n.endsWith(`${id}.json`));
+  const raw = await fs.readFile(path.join(dir, file), 'utf8');
+  for (const secret of ['SEPA1234567890', 'nous', '12345678Z', 'Al·lèrgia']) assert.ok(!raw.includes(secret), `"${secret}" no hauria de ser en clar`);
+  assert.ok(raw.includes('"enc": "v1.'));
+  assert.ok(raw.includes('Serra Puig')); // les dades no sensibles queden en clar (filtrables)
+
+  // un blob copiat a una altra inscripció no es pot desxifrar (AAD = id)
+  const rec = JSON.parse(raw);
+  const { createCrypto, parseKey } = await import('../src/lib/crypto.js');
+  const cry = createCrypto(parseKey(KEY));
+  assert.equal(cry.decryptJSON(rec.enc, id).psens.num_cat_salut, 'SEPA1234567890');
+  assert.throws(() => cry.decryptJSON(rec.enc, crypto.randomUUID()));
+
+  // després d'enviar, una edició que invalida la inscripció és rebutjada
+  const inv = await c.call('PATCH', `/api/inscriptions/${id}`, { tutor: { tutor_nom: '' } });
+  assert.equal(inv.status, 422);
+});
+
+test('DNI: validació de lletra i obligatorietat a partir de 14 anys', async () => {
+  const c = await newTutor('dni@test.cat');
+  const { inscription } = (await c.call('POST', '/api/inscriptions', {})).data;
+  const f = validForm();
+  f.participant.dni_nie = '12345678A';
+  await c.call('PATCH', `/api/inscriptions/${inscription.id}`, f);
+  let r = await c.call('POST', `/api/inscriptions/${inscription.id}/submit`, {});
+  assert.ok(r.data.error.details.errors['participant.dni_nie']);
+  await c.call('PATCH', `/api/inscriptions/${inscription.id}`, { participant: { dni_nie: '12345678Z' } });
+  r = await c.call('POST', `/api/inscriptions/${inscription.id}/submit`, {});
+  assert.equal(r.status, 200);
+  // major de 14 sense DNI
+  const g = validForm();
+  g.participant.data_naixement = '2010-01-01';
+  g.participant.dni_nie = '';
+  const ins2 = (await c.call('POST', '/api/inscriptions', {})).data.inscription;
+  await c.call('PATCH', `/api/inscriptions/${ins2.id}`, g);
+  r = await c.call('POST', `/api/inscriptions/${ins2.id}/submit`, {});
+  assert.ok(r.data.error.details.errors['participant.dni_nie']);
+  // prefill de germans: el segon formulari hereta les dades del tutor
+  assert.equal(ins2.tutor.tutor_nom, 'Anna');
+});
+
+test('documents: pujada, xifratge en disc, descàrrega, aïllament entre usuaris, tipus i mida', async () => {
+  const a = await newTutor('docs-a@test.cat');
+  const b = await newTutor('docs-b@test.cat');
+  const id = (await a.call('POST', '/api/inscriptions', {})).data.inscription.id;
+
+  const up = await a.call('PUT', `/api/inscriptions/${id}/docs/identitat_infant`, PDF, { headers: { 'X-Filename': encodeURIComponent('DNI Pau.pdf'), 'Content-Type': 'application/pdf' } });
+  assert.equal(up.status, 201, JSON.stringify(up.data));
+  const fid = up.data.file.id;
+  assert.equal(up.data.file.mime, 'application/pdf');
+
+  // al disc: nom segons l'especificació, contingut xifrat
+  const userId = (await a.call('GET', '/api/auth/me')).data.user.id;
+  const onDisk = await fs.readFile(path.join(tmp, 'uploads', userId, id, 'dni_infant.pdf'));
+  assert.ok(!onDisk.includes('SECRET-CONTENT-12345'));
+  assert.ok(!onDisk.subarray(0, 5).equals(Buffer.from('%PDF-')));
+
+  const dl = await a.call('GET', `/api/inscriptions/${id}/docs/identitat_infant/${fid}?download=1`);
+  assert.equal(dl.status, 200);
+  assert.ok(Buffer.compare(dl.data, PDF) === 0);
+  assert.match(dl.headers.get('content-disposition'), /attachment/);
+  assert.equal(dl.headers.get('x-content-type-options'), 'nosniff');
+
+  // un altre tutor no hi accedeix (404, no 403: no revela l'existència) i l'anònim tampoc
+  assert.equal((await b.call('GET', `/api/inscriptions/${id}/docs/identitat_infant/${fid}`)).status, 404);
+  assert.equal((await b.call('GET', `/api/inscriptions/${id}`)).status, 404);
+  assert.equal((await b.call('PUT', `/api/inscriptions/${id}/docs/cat_salut`, PDF)).status, 404);
+  assert.equal((await client().call('GET', `/api/inscriptions/${id}/docs/identitat_infant/${fid}`)).status, 401);
+
+  // tipus fals (text amb extensió pdf) i massa gran
+  const fake = await a.call('PUT', `/api/inscriptions/${id}/docs/cat_salut`, Buffer.from('això no és un pdf'), { headers: { 'X-Filename': 'x.pdf' } });
+  assert.equal(fake.status, 415);
+  const big = await a.call('PUT', `/api/inscriptions/${id}/docs/cat_salut`, Buffer.concat([Buffer.from('%PDF-'), Buffer.alloc(11 * 1024 * 1024)]));
+  assert.equal(big.status, 413);
+  assert.equal((await a.call('PUT', `/api/inscriptions/${id}/docs/inexistent`, PDF)).status, 404);
+
+  // substituir (PNG) elimina el fitxer anterior; justificants múltiples
+  const rep = await a.call('PUT', `/api/inscriptions/${id}/docs/identitat_infant`, PNG);
+  assert.equal(rep.status, 201);
+  const files = await fs.readdir(path.join(tmp, 'uploads', userId, id));
+  assert.deepEqual(files.sort(), ['dni_infant.png']);
+  await a.call('PUT', `/api/inscriptions/${id}/docs/justificants_pagament`, PDF);
+  await a.call('PUT', `/api/inscriptions/${id}/docs/justificants_pagament`, PDF);
+  const names = (await fs.readdir(path.join(tmp, 'uploads', userId, id))).sort();
+  assert.deepEqual(names, ['dni_infant.png', 'justificant_pagament_1.pdf', 'justificant_pagament_2.pdf']);
+
+  // el tutor no pot validar; l'admin sí
+  const cur = (await a.call('GET', `/api/inscriptions/${id}`)).data.inscription;
+  const newFid = cur.docs.identitat_infant.id;
+  assert.equal((await a.call('POST', `/api/inscriptions/${id}/docs/identitat_infant/${newFid}/validate`, { status: 'validat' })).status, 403);
+  assert.equal((await adminJar.call('POST', `/api/inscriptions/${id}/docs/identitat_infant/${newFid}/validate`, { status: 'validat' })).status, 200);
+  assert.equal((await a.call('GET', `/api/inscriptions/${id}`)).data.inscription.doc_status.identitat_infant, 'validat');
+
+  // eliminar
+  assert.equal((await a.call('DELETE', `/api/inscriptions/${id}/docs/identitat_infant/${newFid}`)).status, 200);
+  assert.equal((await a.call('GET', `/api/inscriptions/${id}`)).data.inscription.doc_status.identitat_infant, 'pendent');
+});
+
+test('rols: el tutor no pot tocar camps interns; l\'admin sí (pagaments, dte, samarretes)', async () => {
+  const t = await newTutor('rols@test.cat');
+  const id = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  await t.call('PATCH', `/api/inscriptions/${id}`, validForm());
+
+  assert.equal((await t.call('PATCH', `/api/inscriptions/${id}`, { pagaments: [{ numero_pagament: 1, import: 10 }] })).status, 403);
+  assert.equal((await t.call('PATCH', `/api/inscriptions/${id}`, { admin: { dte_override: 100 } })).status, 403);
+  assert.equal((await t.call('GET', '/api/admin/inscriptions')).status, 403);
+  assert.equal((await t.call('GET', '/api/admin/export.csv')).status, 403);
+  assert.equal((await t.call('GET', '/api/admin/audit')).status, 403);
+  assert.equal((await t.call('GET', `/api/admin/inscriptions/${id}/zip`)).status, 403);
+
+  const total = (await t.call('GET', `/api/inscriptions/${id}`)).data.inscription.economy.valor_total;
+  const r = await adminJar.call('PATCH', `/api/inscriptions/${id}`, {
+    pagaments: [
+      { numero_pagament: 2, import: 50.5, data_pagament: '2026-05-02', metode_pagament: 'Bizum', observacions: 'ok' },
+      { numero_pagament: 1, import: 100, data_pagament: '2026-04-01', metode_pagament: 'Transferència' },
+      { numero_pagament: 1, import: 999 }, // duplicat: s'ignora
+      { numero_pagament: 12, import: 5 }, // fora de rang
+    ],
+    admin: { control_samarretes_entregades: true, talla_verificada: 'M', notes: 'nota interna' },
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.inscription.pagaments.length, 2);
+  assert.equal(r.data.inscription.economy.imports_pagats, 150.5);
+  assert.equal(r.data.inscription.economy.pendent_de_pagament, Math.round((total - 150.5) * 100) / 100);
+
+  // el tutor veu els pagaments i l'estat de la samarreta, però no les notes internes
+  const mine = (await t.call('GET', `/api/inscriptions/${id}`)).data.inscription;
+  assert.equal(mine.pagaments.length, 2);
+  assert.equal(mine.admin.control_samarretes_entregades, true);
+  assert.equal(mine.admin.notes, undefined);
+  assert.equal(mine.economy.pendent_de_pagament, r.data.inscription.economy.pendent_de_pagament);
+
+  // pagaments xifrats al disc
+  const dir = path.join(tmp, 'data', 'inscriptions');
+  const [file] = (await fs.readdir(dir)).filter((n) => n.endsWith(`${id}.json`));
+  assert.ok(!(await fs.readFile(path.join(dir, file), 'utf8')).includes('Transferència'));
+
+  // no es pot esborrar una inscripció enviada amb pagaments
+  await t.call('POST', `/api/inscriptions/${id}/submit`, {});
+  assert.equal((await t.call('DELETE', `/api/inscriptions/${id}`)).status, 409);
+});
+
+test('descompte monoparental: només amb el document validat per l\'admin; override manual', async () => {
+  const t = await newTutor('mono@test.cat');
+  const id = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  const f = validForm();
+  f.es_familia_monoparental = true;
+  const base = (await t.call('PATCH', `/api/inscriptions/${id}`, f)).data.inscription.economy;
+  assert.equal(base.dte_percentatge, 0);
+  const up = await t.call('PUT', `/api/inscriptions/${id}/docs/monoparental`, PDF);
+  assert.equal((await t.call('GET', `/api/inscriptions/${id}`)).data.inscription.economy.dte_percentatge, 0);
+  await adminJar.call('POST', `/api/inscriptions/${id}/docs/monoparental/${up.data.file.id}/validate`, { status: 'validat' });
+  const after = (await t.call('GET', `/api/inscriptions/${id}`)).data.inscription.economy;
+  assert.equal(after.dte_percentatge, 10);
+  assert.equal(after.dte_origen, 'monoparental');
+  assert.equal(after.valor_total, Math.round(base.valor_total * 0.9 * 100) / 100);
+  const ov = (await adminJar.call('PATCH', `/api/inscriptions/${id}`, { admin: { dte_override: 25 } })).data.inscription.economy;
+  assert.equal(ov.dte_percentatge, 25);
+  assert.equal(ov.dte_origen, 'admin');
+});
+
+test('admin: llista amb filtres, cerca per DNI, CSV (BOM, ; i antiinjecció) i ZIP vàlid', async () => {
+  const t = await newTutor('llista@test.cat');
+  const id = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  const f = validForm();
+  f.participant.infant_nom = '=HYPERLINK("http://mal.cat")';
+  f.participant.dni_nie = '12345678Z';
+  await t.call('PATCH', `/api/inscriptions/${id}`, f);
+  await t.call('PUT', `/api/inscriptions/${id}/docs/autoritzacio`, PDF);
+
+  const all = (await adminJar.call('GET', '/api/admin/inscriptions')).data.inscriptions;
+  assert.ok(all.length >= 5);
+  const byDni = (await adminJar.call('GET', '/api/admin/inscriptions?q=12345678z')).data.inscriptions;
+  assert.ok(byDni.some((r) => r.id === id));
+  assert.ok((await adminJar.call('GET', '/api/admin/inscriptions?week=w02')).data.inscriptions.some((r) => r.id === id));
+  assert.ok(!(await adminJar.call('GET', '/api/admin/inscriptions?week=w09')).data.inscriptions.some((r) => r.id === id));
+  assert.ok((await adminJar.call('GET', '/api/admin/inscriptions?tipus=' + encodeURIComponent('MATÍ C.VELA'))).data.inscriptions.some((r) => r.id === id));
+  assert.ok((await adminJar.call('GET', '/api/admin/inscriptions?docs=incompleta')).data.inscriptions.some((r) => r.id === id));
+  assert.ok((await adminJar.call('GET', '/api/admin/inscriptions?pagament=pendent')).data.inscriptions.some((r) => r.id === id));
+
+  const csv = await adminJar.call('GET', `/api/admin/export.csv?q=12345678Z`);
+  assert.equal(csv.status, 200);
+  const text = csv.data.toString('utf8');
+  assert.ok(text.startsWith('﻿id;estat;'));
+  assert.ok(text.includes("'=HYPERLINK"), 'les fórmules han d\'estar neutralitzades');
+  assert.ok(!/(^|;)=HYPERLINK/m.test(text));
+  assert.ok(text.includes('pagament_11_import'));
+  assert.ok(text.includes('369')); // valor total sense coma decimal
+
+  const zip = await adminJar.call('GET', `/api/admin/inscriptions/${id}/zip`);
+  assert.equal(zip.status, 200);
+  const zf = path.join(tmp, 'x.zip');
+  await fs.writeFile(zf, zip.data);
+  const listing = execFileSync('unzip', ['-l', zf]).toString();
+  assert.match(listing, /dades\.json/);
+  assert.match(listing, /documents\/autoritzacio\.pdf/);
+  execFileSync('unzip', ['-t', zf]); // integritat CRC
+  const extracted = execFileSync('unzip', ['-p', zf, '*/documents/autoritzacio.pdf']);
+  assert.ok(Buffer.compare(extracted, PDF) === 0);
+});
+
+test('RGPD: exportació de dades i supressió de compte amb fitxers físics', async () => {
+  const t = await newTutor('rgpd@test.cat');
+  const userId = (await t.call('GET', '/api/auth/me')).data.user.id;
+  const id = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  await t.call('PATCH', `/api/inscriptions/${id}`, validForm());
+  await t.call('PUT', `/api/inscriptions/${id}/docs/cat_salut`, PNG);
+
+  const exp = await t.call('GET', '/api/me/export');
+  assert.equal(exp.status, 200);
+  const zf = path.join(tmp, 'me.zip');
+  await fs.writeFile(zf, exp.data);
+  const listing = execFileSync('unzip', ['-l', zf]).toString();
+  assert.match(listing, /compte\.json/);
+  assert.match(listing, /cat_salut\.png/);
+  const compte = execFileSync('unzip', ['-p', zf, 'compte.json']).toString();
+  assert.ok(!compte.includes('password_hash'));
+
+  assert.equal((await t.call('POST', '/api/me/delete', { confirm_email: 'incorrecte@x.cat' })).status, 400);
+  const del = await t.call('POST', '/api/me/delete', { confirm_email: 'rgpd@test.cat' });
+  assert.equal(del.status, 200);
+  assert.equal(del.data.inscriptions_deleted, 1);
+  await assert.rejects(fs.access(path.join(tmp, 'uploads', userId)));
+  assert.ok(!(await fs.readdir(path.join(tmp, 'data', 'inscriptions'))).some((n) => n.startsWith(userId)));
+  assert.equal((await t.call('GET', '/api/auth/me')).data.user, null);
+  assert.equal((await client().call('POST', '/api/auth/login', { email: 'rgpd@test.cat', password: 'una-contrasenya-llarga' })).status, 401);
+});
+
+test('registre d\'auditoria: accessos, descàrregues i modificacions, sense valors', async () => {
+  const some = (await adminJar.call('GET', '/api/admin/inscriptions')).data.inscriptions[0];
+  assert.equal((await adminJar.call('GET', `/api/inscriptions/${some.id}`)).status, 200);
+  const ev = (await adminJar.call('GET', '/api/admin/audit?limit=1000')).data.events;
+  const actions = new Set(ev.map((e) => e.action));
+  for (const a of ['auth.login', 'auth.register', 'inscription.create', 'inscription.update', 'inscription.submit', 'doc.upload', 'doc.download', 'doc.validate', 'admin.export', 'admin.zip', 'account.export', 'account.delete', 'auth.login_failed'])
+    assert.ok(actions.has(a), `falta l'acció ${a}`);
+  const raw = await fs.readFile(path.join(tmp, 'data', 'audit_log.jsonl'), 'utf8');
+  for (const secret of ['SEPA1234567890', '12345678Z', 'Al·lèrgia', 'una-contrasenya-llarga']) assert.ok(!raw.includes(secret), `l'auditoria no ha de contenir "${secret}"`);
+  const upd = ev.find((e) => e.action === 'inscription.update');
+  assert.ok(Array.isArray(upd.fields));
+  assert.ok(ev.some((e) => e.action === 'inscription.view' && e.actor_role === 'admin'), 'les lectures de l\'admin sobre dades d\'altri s\'auditen');
+});
+
+test('concurrència: 25 registres simultanis i 25 PATCH simultanis no corrompen els JSON', async () => {
+  const emails = Array.from({ length: 25 }, (_, i) => `conc${i}@test.cat`);
+  const results = await Promise.all(emails.map((e) => client().call('POST', '/api/auth/register', { email: e, password: 'una-contrasenya-llarga' })));
+  assert.ok(results.every((r) => r.status === 201), results.map((r) => r.status).join(','));
+  const db = JSON.parse(await fs.readFile(path.join(tmp, 'data', 'users.json'), 'utf8'));
+  for (const e of emails) assert.ok(db.users.some((u) => u.email === e), `falta ${e}`);
+  assert.equal(new Set(db.users.map((u) => u.id)).size, db.users.length);
+
+  const t = await newTutor('conc-patch@test.cat');
+  const id = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  const weeks = ['w01', 'w02', 'w03', 'w04', 'w05'];
+  const rs = await Promise.all(Array.from({ length: 25 }, (_, i) => t.call('PATCH', `/api/inscriptions/${id}`, { tutor: { telefon_2: String(600000000 + i) }, calendar: { setmanes_mati: weeks.slice(0, (i % 5) + 1) } })));
+  assert.ok(rs.every((r) => r.status === 200));
+  const final = (await t.call('GET', `/api/inscriptions/${id}`)).data.inscription;
+  assert.ok(final.tutor.telefon_2.startsWith('6000000'));
+  assert.ok(final.calendar.setmanes_mati.length >= 1);
+  // sense fitxers .lock ni .tmp orfes
+  const left = (await fs.readdir(path.join(tmp, 'data', 'inscriptions'))).filter((n) => n.endsWith('.lock') || n.endsWith('.tmp'));
+  assert.deepEqual(left, []);
+});
+
+test('limitació d\'intents de login', async () => {
+  const c = client();
+  let last;
+  for (let i = 0; i < 10; i++) last = await c.call('POST', '/api/auth/login', { email: 'brute@test.cat', password: 'incorrecta-1234' });
+  assert.equal(last.status, 429);
+});
+
+test('la capçalera de seguretat i el fitxer estàtic funcionen', async () => {
+  const r = await client().call('GET', '/api/catalog');
+  assert.match(r.headers.get('content-security-policy'), /default-src 'self'/);
+  assert.equal(r.headers.get('x-frame-options'), 'SAMEORIGIN');
+  assert.ok(ROOT);
+});

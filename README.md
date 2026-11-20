@@ -1,0 +1,67 @@
+# Casals d'estiu · RocRoi — sistema d'inscripció i gestió
+
+Aplicació web per gestionar les inscripcions dels casals d'estiu (vista pares/tutors i vista administrador).
+**Sense base de dades**: tota la persistència són fitxers JSON + fitxers pujats, amb bloqueig d'escriptura.
+Sense dependències npm (només Node.js ≥ 22.2).
+
+## Posada en marxa
+
+```bash
+cp .env.example .env
+npm run gen-key          # copia el valor a ENCRYPTION_KEY dins .env (i en fas còpia segura!)
+# omple ADMIN_EMAIL i ADMIN_PASSWORD (mínim 10 caràcters) a .env
+npm start                # http://localhost:3000
+npm test                 # 14 proves d'integració
+```
+
+Crear/promoure un admin manualment: `npm run create-admin -- correu@exemple.cat "contrasenya-llarga"`.
+
+> ⚠️ Si es perd `ENCRYPTION_KEY`, les dades xifrades (salut, DNI, pagaments, documents) **no es poden recuperar**.
+
+## Configuració de tarifes (PENDENT de dades de l'organització)
+
+`config/catalog.json` és l'única font de veritat de setmanes, tipus de casal i tarifes.
+Les tarifes de **matí** (per tipus de casal) i de **tarda** són `null`: mentre ho siguin, comptaran 0 € i
+l'aplicació ho avisa. Omple `per_week` i reinicia. Es poden fixar excepcions per setmana amb `"overrides": {"w03": 120}`.
+Dinar: 48 €/setmana i 11 €/dia (ja configurat).
+
+## Estructura de dades (`/storage`, fora de `public/`)
+
+```
+storage/
+  data/
+    users.json                       # usuaris (hash scrypt), rols, proveïdors OAuth
+    sessions.json                    # sessions (només es guarda el hash SHA-256 del token)
+    audit_log.jsonl                  # auditoria (una línia JSON per esdeveniment; només metadades)
+    inscriptions/{user_id}__{id}.json
+  uploads/{user_id}/{inscription_id}/
+    dni_infant.pdf  cat_salut.jpg  autoritzacio.pdf  fitxa_salut.pdf  monoparental.pdf
+    justificant_pagament_1.pdf ...   # contingut XIFRAT (AES-256-GCM)
+```
+
+Una inscripció = un JSON. Les dades no sensibles (nom, setmanes, adreça…) són en clar perquè l'admin pugui filtrar;
+la part sensible (**DNI, CatSalut, salut, adults autoritzats i pagaments**) va dins `enc` (AES-256-GCM, subclau HKDF,
+l'id de la inscripció com a AAD: un blob copiat a una altra inscripció no es pot desxifrar).
+
+## Seguretat i RGPD
+
+- `/storage` mai és públic. Els documents només es serveixen per `GET /api/inscriptions/:id/docs/:key/:fileId`,
+  que valida sessió (propietari o admin), desxifra en memòria i fa stream. Un altre tutor rep 404.
+- Pujades: PDF/JPG/PNG, màx. 10 MB, tipus validat pels *magic bytes* (no per extensió).
+- Contrasenyes amb scrypt; sessions amb cookie `HttpOnly` + `SameSite=Lax`; protecció CSRF per capçalera; límit d'intents de login.
+- Consentiments no premarcats (privacitat, salut, newsletter opcional) amb **timestamp, IP i versió**.
+- Drets ARCO: `El meu compte` → descàrrega ZIP de totes les dades i supressió del compte (inscripcions + fitxers físics).
+- Auditoria de qui veu/modifica/descarrega què (inclou lectures de l'admin sobre dades d'altres usuaris).
+- Si hi ha proxy invers (nginx): `TRUST_PROXY=true`, `PUBLIC_URL=https://...` (activa cookies `Secure` i HSTS).
+
+## OAuth (Google / Facebook)
+
+Opcional. Omple `GOOGLE_CLIENT_ID/SECRET` i/o `FACEBOOK_APP_ID/SECRET` i registra els callbacks
+`{PUBLIC_URL}/auth/google/callback` i `{PUBLIC_URL}/auth/facebook/callback`. Els botons apareixen sols.
+**Aquesta part no s'ha pogut provar contra els proveïdors reals** (calen credencials).
+
+## Regles de negoci implementades
+
+- Dinars = setmanes × 48 € + dies solts × 11 € (els dies dins d'una setmana completa s'ignoren automàticament).
+- Descompte monoparental 10 %: s'aplica **només quan l'admin valida el document**; l'admin pot fixar un % manual (germans…).
+- Pendent = total − suma dels pagaments (fins a 11). Admin: exportació CSV compatible amb Excel (`;`, coma decimal, BOM) i ZIP per participant.

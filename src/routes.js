@@ -1,0 +1,328 @@
+import { HttpError, notFound, cookieString, readBody } from './lib/http.js';
+import { hashPassword, verifyPassword, randomToken } from './lib/crypto.js';
+import { normEmail } from './lib/accounts.js';
+import { DOCS } from './lib/schema.js';
+import { isUuid } from './lib/inscriptions.js';
+
+export const SESSION_COOKIE = 'sid';
+
+const OAUTH = {
+  google: {
+    auth: 'https://accounts.google.com/o/oauth2/v2/auth',
+    token: 'https://oauth2.googleapis.com/token',
+    info: 'https://openidconnect.googleapis.com/v1/userinfo',
+    scope: 'openid email profile',
+    map: (j) => ({ sub: String(j.sub ?? ''), email: j.email, verified: j.email_verified === true, name: j.name }),
+  },
+  facebook: {
+    auth: 'https://www.facebook.com/v19.0/dialog/oauth',
+    token: 'https://graph.facebook.com/v19.0/oauth/access_token',
+    info: 'https://graph.facebook.com/me?fields=id,name,email',
+    scope: 'email public_profile',
+    map: (j) => ({ sub: String(j.id ?? ''), email: j.email, verified: false, name: j.name }),
+  },
+};
+
+const safeUser = (u) => ({
+  id: u.id, email: u.email, name: u.name, role: u.role, has_password: !!u.password_hash, providers: Object.keys(u.providers ?? {}),
+});
+
+export function buildRoutes(d) {
+  const { config, catalog, users, sessions, insc, audit, limiter } = d;
+  const routes = [];
+  const add = (method, pattern, auth, handler, opts = {}) => {
+    const names = [];
+    const re = new RegExp('^' + pattern.replace(/:([a-zA-Z]+)/g, (_, n) => (names.push(n), '([^/]+)')) + '/?$');
+    routes.push({ method, re, names, auth, handler, ...opts });
+  };
+  const actorOf = (ctx) => ({ id: ctx.user.id, role: ctx.user.role, email: ctx.user.email });
+  const act = (ctx, action, extra = {}) =>
+    audit.log({ actor_id: ctx.user?.id ?? null, actor_role: ctx.user?.role ?? null, action, ip: ctx.ip, ...extra });
+  const secureCookie = config.cookieSecure;
+
+  let dummyHash;
+  const getDummyHash = async () => (dummyHash ??= await hashPassword(randomToken(8)));
+
+  async function startSession(ctx, user) {
+    const token = await sessions.create(user.id, ctx.ip);
+    ctx.cookies.push(cookieString(SESSION_COOKIE, token, { maxAge: sessions.ttlSeconds, secure: secureCookie }));
+    await users.patch(user.id, (u) => {
+      u.last_login = new Date().toISOString();
+    });
+  }
+
+  // ===================== catàleg i estat =====================
+  add('GET', '/api/catalog', 'public', async (ctx) => {
+    ctx.json(200, {
+      year: catalog.year,
+      weeks: catalog.weeks,
+      casal_types: catalog.casal_types,
+      shirt_sizes: catalog.shirt_sizes,
+      payment_methods: catalog.payment_methods,
+      max_payments: catalog.max_payments,
+      lunch: catalog.tariffs.lunch,
+      discounts: catalog.discounts,
+      min_age_dni_required: catalog.min_age_dni_required,
+      max_upload_bytes: config.maxUploadBytes,
+      docs: Object.entries(DOCS).map(([key, v]) => ({ key, label: v.label, required: !!v.required, multiple: !!v.multiple })),
+    });
+  });
+
+  add('GET', '/api/auth/providers', 'public', async (ctx) => {
+    ctx.json(200, Object.fromEntries(Object.keys(OAUTH).map((p) => [p, !!(config.oauth[p]?.id && config.oauth[p]?.secret)])));
+  });
+
+  add('GET', '/api/auth/me', 'public', async (ctx) => {
+    ctx.json(200, { user: ctx.user ? safeUser(ctx.user) : null });
+  });
+
+  // ===================== autenticació email + contrasenya =====================
+  add('POST', '/api/auth/register', 'public', async (ctx) => {
+    if (!limiter.check(`register:${ctx.ip}`, config.registerLimitPerHour, 3600e3)) throw new HttpError(429, 'rate_limited', 'Massa registres des d\'aquesta adreça. Torna-ho a provar més tard.');
+    const { email, password, name } = await ctx.body();
+    const e = normEmail(email);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) || e.length > 200) throw new HttpError(400, 'bad_email', 'Correu electrònic no vàlid');
+    if (typeof password !== 'string' || password.length < 10 || password.length > 200)
+      throw new HttpError(400, 'weak_password', 'La contrasenya ha de tenir com a mínim 10 caràcters');
+    const user = await users.create({
+      email: e,
+      name: typeof name === 'string' ? name.trim().slice(0, 100) : '',
+      password_hash: await hashPassword(password),
+    });
+    await startSession(ctx, user);
+    ctx.user = user;
+    await act(ctx, 'auth.register');
+    ctx.json(201, { user: safeUser(user) });
+  });
+
+  add('POST', '/api/auth/login', 'public', async (ctx) => {
+    const { email, password } = await ctx.body();
+    const e = normEmail(email);
+    const key = `login:${ctx.ip}:${e}`;
+    if (!limiter.check(key, 8, 15 * 60e3) || !limiter.check(`loginip:${ctx.ip}`, 80, 15 * 60e3))
+      throw new HttpError(429, 'rate_limited', 'Massa intents. Torna-ho a provar d\'aquí a uns minuts.');
+    const user = await users.byEmail(e);
+    const ok = await verifyPassword(String(password ?? ''), user?.password_hash ?? (await getDummyHash()));
+    if (!user || !user.password_hash || !ok) {
+      await audit.log({ actor_id: user?.id ?? null, action: 'auth.login_failed', ip: ctx.ip });
+      throw new HttpError(401, 'bad_credentials', 'Correu o contrasenya incorrectes');
+    }
+    limiter.clear(key);
+    await startSession(ctx, user);
+    ctx.user = user;
+    await act(ctx, 'auth.login');
+    ctx.json(200, { user: safeUser(user) });
+  });
+
+  add('POST', '/api/auth/logout', 'public', async (ctx) => {
+    const token = ctx.cookiesIn[SESSION_COOKIE];
+    if (token) await sessions.destroy(token);
+    ctx.cookies.push(cookieString(SESSION_COOKIE, '', { maxAge: 0, secure: secureCookie }));
+    if (ctx.user) await act(ctx, 'auth.logout');
+    ctx.json(200, { ok: true });
+  });
+
+  // ===================== OAuth2 (Google / Facebook) =====================
+  const oauthConfigured = (p) => OAUTH[p] && config.oauth[p]?.id && config.oauth[p]?.secret;
+
+  add('GET', '/auth/:provider', 'public', async (ctx) => {
+    const p = ctx.params.provider;
+    if (!oauthConfigured(p)) throw new HttpError(404, 'oauth_disabled', 'Aquest mètode d\'accés no està configurat');
+    const state = randomToken(16);
+    ctx.cookies.push(cookieString('oauth_state', state, { maxAge: 600, secure: secureCookie, path: '/auth' }));
+    const u = new URL(OAUTH[p].auth);
+    u.search = new URLSearchParams({
+      client_id: config.oauth[p].id,
+      redirect_uri: `${config.publicUrl}/auth/${p}/callback`,
+      response_type: 'code',
+      scope: OAUTH[p].scope,
+      state,
+    }).toString();
+    ctx.redirect(u.toString());
+  });
+
+  add('GET', '/auth/:provider/callback', 'public', async (ctx) => {
+    const p = ctx.params.provider;
+    if (!oauthConfigured(p)) throw new HttpError(404, 'oauth_disabled', 'Aquest mètode d\'accés no està configurat');
+    const fail = (code) => ctx.redirect(`/#/login?error=${code}`);
+    ctx.cookies.push(cookieString('oauth_state', '', { maxAge: 0, secure: secureCookie, path: '/auth' }));
+    const expected = ctx.cookiesIn.oauth_state;
+    if (ctx.query.error || !ctx.query.code || !expected || expected !== ctx.query.state) return fail('oauth');
+    try {
+      const prov = OAUTH[p];
+      const tokRes = await fetch(prov.token, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: new URLSearchParams({
+          client_id: config.oauth[p].id,
+          client_secret: config.oauth[p].secret,
+          code: ctx.query.code,
+          redirect_uri: `${config.publicUrl}/auth/${p}/callback`,
+          grant_type: 'authorization_code',
+        }),
+      });
+      const tok = await tokRes.json();
+      if (!tokRes.ok || !tok.access_token) return fail('oauth');
+      const infoRes = await fetch(prov.info, { headers: { Authorization: `Bearer ${tok.access_token}` } });
+      const info = prov.map(await infoRes.json());
+      if (!infoRes.ok || !info.sub) return fail('oauth');
+
+      let user = await users.byProvider(p, info.sub);
+      if (!user) {
+        const email = normEmail(info.email);
+        if (!email) return fail('oauth_no_email');
+        const existing = await users.byEmail(email);
+        if (existing) {
+          // només enllacem comptes existents si el proveïdor garanteix que l'email està verificat
+          if (!info.verified) return fail('oauth_email_exists');
+          user = await users.patch(existing.id, (u) => {
+            u.providers = { ...u.providers, [p]: info.sub };
+          });
+        } else {
+          user = await users.create({ email, name: info.name ?? '', providers: { [p]: info.sub } });
+        }
+      }
+      await startSession(ctx, user);
+      ctx.user = user;
+      await act(ctx, 'auth.login', { provider: p });
+      ctx.redirect('/#/');
+    } catch (e) {
+      console.error(`[oauth:${p}]`, e.message);
+      fail('oauth');
+    }
+  });
+
+  // ===================== compte de l'usuari (RGPD) =====================
+  add('GET', '/api/me/export', 'user', async (ctx) => {
+    const zip = await insc.exportUserData(ctx.user);
+    await act(ctx, 'account.export', { subject_user_id: ctx.user.id });
+    ctx.send(200, zip, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="les-meves-dades.zip"' });
+  });
+
+  add('POST', '/api/me/delete', 'user', async (ctx) => {
+    const { confirm_email } = await ctx.body();
+    if (ctx.user.role === 'admin') throw new HttpError(403, 'forbidden', 'Els comptes d\'administració no es poden eliminar des d\'aquí');
+    if (normEmail(confirm_email) !== ctx.user.email) throw new HttpError(400, 'confirm_mismatch', 'Escriu el teu correu electrònic per confirmar');
+    const n = await insc.deleteUserData(ctx.user.id);
+    await sessions.destroyAllForUser(ctx.user.id);
+    await users.remove(ctx.user.id);
+    // el registre d'auditoria conserva només l'identificador (sense dades personals)
+    await audit.log({ actor_id: ctx.user.id, actor_role: 'tutor', action: 'account.delete', subject_user_id: ctx.user.id, inscriptions_deleted: n, ip: ctx.ip });
+    ctx.cookies.push(cookieString(SESSION_COOKIE, '', { maxAge: 0, secure: secureCookie }));
+    ctx.json(200, { ok: true, inscriptions_deleted: n });
+  });
+
+  // ===================== inscripcions =====================
+  add('GET', '/api/inscriptions', 'user', async (ctx) => {
+    ctx.json(200, { inscriptions: await insc.listForUser(ctx.user.id, actorOf(ctx)) });
+  });
+
+  add('POST', '/api/inscriptions', 'user', async (ctx) => {
+    const { rec, dec } = await insc.create(ctx.user);
+    await act(ctx, 'inscription.create', { inscription_id: rec.id, subject_user_id: rec.user_id });
+    ctx.json(201, { inscription: insc.toApi(rec, dec, actorOf(ctx)) });
+  });
+
+  add('GET', '/api/inscriptions/:id', 'user', async (ctx) => {
+    const { rec, dec } = await insc.get(ctx.params.id, actorOf(ctx));
+    if (rec.user_id !== ctx.user.id) await act(ctx, 'inscription.view', { inscription_id: rec.id, subject_user_id: rec.user_id });
+    ctx.json(200, { inscription: insc.toApi(rec, dec, actorOf(ctx)) });
+  });
+
+  add('PATCH', '/api/inscriptions/:id', 'user', async (ctx) => {
+    const body = await ctx.body();
+    const { changed, inscription } = await insc.patch(ctx.params.id, body, actorOf(ctx), ctx.ip);
+    if (changed.length)
+      await act(ctx, 'inscription.update', { inscription_id: inscription.id, subject_user_id: inscription.user_id, fields: changed });
+    ctx.json(200, { inscription });
+  });
+
+  add('POST', '/api/inscriptions/:id/submit', 'user', async (ctx) => {
+    const inscription = await insc.submit(ctx.params.id, actorOf(ctx));
+    await act(ctx, 'inscription.submit', { inscription_id: inscription.id, subject_user_id: inscription.user_id });
+    ctx.json(200, { inscription });
+  });
+
+  add('DELETE', '/api/inscriptions/:id', 'user', async (ctx) => {
+    const { user_id } = await insc.removeInscription(ctx.params.id, actorOf(ctx));
+    await act(ctx, 'inscription.delete', { inscription_id: ctx.params.id, subject_user_id: user_id });
+    ctx.json(200, { ok: true });
+  });
+
+  // ===================== documents =====================
+  add('PUT', '/api/inscriptions/:id/docs/:key', 'user', async (ctx) => {
+    const buf = await ctx.raw(config.maxUploadBytes);
+    let name = 'document';
+    try {
+      name = decodeURIComponent(ctx.req.headers['x-filename'] ?? 'document');
+    } catch {
+      /* nom invàlid: es manté el per defecte */
+    }
+    const meta = await insc.uploadDoc(ctx.params.id, ctx.params.key, buf, name, actorOf(ctx));
+    await act(ctx, 'doc.upload', { inscription_id: ctx.params.id, doc: ctx.params.key, file_id: meta.id, size: meta.size });
+    ctx.json(201, { file: meta });
+  });
+
+  add('GET', '/api/inscriptions/:id/docs/:key/:fileId', 'user', async (ctx) => {
+    const { rec, meta, data } = await insc.readDoc(ctx.params.id, ctx.params.key, ctx.params.fileId, actorOf(ctx));
+    const download = ctx.query.download === '1';
+    await act(ctx, download ? 'doc.download' : 'doc.view', {
+      inscription_id: rec.id, subject_user_id: rec.user_id, doc: ctx.params.key, file_id: meta.id,
+    });
+    const ascii = meta.original_name.replace(/[^\x20-\x7e]/g, '_');
+    ctx.res.removeHeader('Content-Security-Policy'); // el visor de PDF del navegador no funciona amb object-src 'none'
+    ctx.send(200, data, {
+      'Content-Type': meta.mime,
+      'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(meta.original_name)}`,
+    });
+  });
+
+  add('DELETE', '/api/inscriptions/:id/docs/:key/:fileId', 'user', async (ctx) => {
+    await insc.deleteDoc(ctx.params.id, ctx.params.key, ctx.params.fileId, actorOf(ctx));
+    await act(ctx, 'doc.delete', { inscription_id: ctx.params.id, doc: ctx.params.key, file_id: ctx.params.fileId });
+    ctx.json(200, { ok: true });
+  });
+
+  add('POST', '/api/inscriptions/:id/docs/:key/:fileId/validate', 'admin', async (ctx) => {
+    const { status } = await ctx.body();
+    const r = await insc.validateDoc(ctx.params.id, ctx.params.key, ctx.params.fileId, status, actorOf(ctx));
+    await act(ctx, 'doc.validate', { inscription_id: ctx.params.id, doc: ctx.params.key, file_id: ctx.params.fileId, status });
+    ctx.json(200, r);
+  });
+
+  // ===================== administració =====================
+  add('GET', '/api/admin/inscriptions', 'admin', async (ctx) => {
+    ctx.json(200, { inscriptions: await insc.listAll(ctx.query) });
+  });
+
+  add('GET', '/api/admin/export.csv', 'admin', async (ctx) => {
+    const csv = await insc.csvExport(ctx.query);
+    await act(ctx, 'admin.export', { filters: Object.keys(ctx.query) });
+    ctx.send(200, Buffer.from(csv, 'utf8'), {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="inscripcions-${new Date().toISOString().slice(0, 10)}.csv"`,
+    });
+  });
+
+  add('GET', '/api/admin/inscriptions/:id/zip', 'admin', async (ctx) => {
+    const { zip, filename, rec } = await insc.zipForInscription(ctx.params.id, actorOf(ctx));
+    await act(ctx, 'admin.zip', { inscription_id: rec.id, subject_user_id: rec.user_id });
+    ctx.send(200, zip, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${filename}"` });
+  });
+
+  add('GET', '/api/admin/audit', 'admin', async (ctx) => {
+    const limit = Math.min(1000, Math.max(1, Number(ctx.query.limit) || 200));
+    ctx.json(200, { events: await audit.read({ limit, inscription_id: ctx.query.inscription_id, actor_id: ctx.query.actor_id }) });
+  });
+
+  return routes;
+}
+
+export const PARAM_VALIDATORS = {
+  id: isUuid,
+  fileId: isUuid,
+  key: (v) => Object.hasOwn(DOCS, v),
+  provider: (v) => Object.hasOwn(OAUTH, v),
+};
+
+export { notFound, readBody };

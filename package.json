@@ -1,0 +1,17 @@
+{
+  "name": "casals-rocroi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sistema d'inscripció i gestió de casals d'estiu (flat-file JSON, sense base de dades)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.2"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test",
+    "gen-key": "node scripts/gen-key.js",
+    "create-admin": "node scripts/create-admin.js"
+  }
+}
