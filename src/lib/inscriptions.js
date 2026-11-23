@@ -3,10 +3,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { HttpError, notFound, sniffFile } from './http.js';
 import {
-  DOCS, CONSENT_KEYS, SENSITIVE_PARTICIPANT, emptyForm, sanitizeForm, sanitizeAdmin, sanitizePayments, validateSubmit,
+  DOCS, CONSENT_KEYS, SENSITIVE_PARTICIPANT, emptyForm, sanitizeForm, sanitizeAdmin, sanitizePayments, validateSubmit, isoDate, EXPIRY_MIN, EXPIRY_MAX,
 } from './schema.js';
 import { computeEconomy, round2 } from './pricing.js';
 import { buildZip } from './zip.js';
+import { todayISO } from './calendar.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const isUuid = (s) => typeof s === 'string' && UUID.test(s);
@@ -25,8 +26,9 @@ const slug = (s) =>
     .replace(/^_+|_+$/g, '')
     .slice(0, 40) || 'x';
 
-export function createInscriptionService({ store, cry, catalog, config }) {
+export function createInscriptionService({ store, cry, catalog, config, today = () => todayISO(config.timezone) }) {
   const dir = store.dirs.inscriptions;
+  const isExpired = (m) => !!(m?.expires_at && m.expires_at < today());
 
   // ---------- localització de fitxers ----------
   async function findFile(id) {
@@ -108,7 +110,10 @@ export function createInscriptionService({ store, cry, catalog, config }) {
       if (d.multiple) {
         const arr = rec.docs?.[k] ?? [];
         out[k] = arr.length ? (arr.every((x) => x.status === 'validat') ? 'validat' : 'pujat') : 'pendent';
-      } else out[k] = rec.docs?.[k]?.status ?? 'pendent';
+      } else {
+        const m = rec.docs?.[k];
+        out[k] = !m ? 'pendent' : isExpired(m) ? 'caducat' : m.status;
+      }
     }
     return out;
   }
@@ -117,9 +122,9 @@ export function createInscriptionService({ store, cry, catalog, config }) {
     if (rec.es_familia_monoparental === true) req.push('monoparental');
     return req;
   }
-  const docsComplete = (rec, st) => requiredDocs(rec).every((k) => st[k] !== 'pendent');
+  const docsComplete = (rec, st) => requiredDocs(rec).every((k) => st[k] !== 'pendent' && st[k] !== 'caducat');
   const publicDocs = (rec) => {
-    const strip = ({ stored, n, ...m }) => m;
+    const strip = ({ stored, n, ...m }) => ({ ...m, expired: isExpired(m) });
     const out = {};
     for (const [k, d] of Object.entries(DOCS)) {
       if (d.multiple) out[k] = (rec.docs?.[k] ?? []).map(strip);
@@ -142,6 +147,7 @@ export function createInscriptionService({ store, cry, catalog, config }) {
       user_id: rec.user_id,
       status: rec.status,
       data_inscripcio: rec.created_at,
+      season_year: rec.season_year ?? catalog.year,
       created_at: rec.created_at,
       updated_at: rec.updated_at,
       submitted_at: rec.submitted_at,
@@ -151,6 +157,7 @@ export function createInscriptionService({ store, cry, catalog, config }) {
       doc_status: st,
       required_docs: requiredDocs(rec),
       docs_completa: docsComplete(rec, st),
+      docs_caducats: Object.entries(st).filter(([, v]) => v === 'caducat').map(([k]) => k),
       economy: economy(rec, dec),
       pagaments: dec.pagaments,
       admin: isAdmin
@@ -187,6 +194,7 @@ export function createInscriptionService({ store, cry, catalog, config }) {
       pagament_estat: eco.valor_total > 0 && eco.pendent_de_pagament <= 0 ? 'pagat' : 'pendent',
       doc_status: st,
       docs_completa: docsComplete(rec, st),
+      docs_caducats: Object.entries(st).filter(([, v]) => v === 'caducat').map(([k]) => k),
       samarreta_entregada: !!rec.admin.control_samarretes_entregades,
       created_at: rec.created_at,
       updated_at: rec.updated_at,
@@ -208,7 +216,7 @@ export function createInscriptionService({ store, cry, catalog, config }) {
     if (!form.tutor.tutor_nom && user.name) form.tutor.tutor_nom = user.name;
 
     const rec = {
-      id, user_id: user.id, status: 'draft', created_at: now, updated_at: now, submitted_at: null,
+      id, user_id: user.id, status: 'draft', created_at: now, updated_at: now, submitted_at: null, season_year: catalog.year,
       tutor: form.tutor, consents: {}, participant: {}, logistics: {}, calendar: form.calendar,
       es_familia_monoparental: null, docs: {},
       admin: { control_samarretes_entregades: false, talla_verificada: '', notes: '', dte_override: null },
@@ -314,6 +322,7 @@ export function createInscriptionService({ store, cry, catalog, config }) {
         if (filters.pagament && r.pagament_estat !== filters.pagament) return false;
         if (filters.docs === 'completa' && !r.docs_completa) return false;
         if (filters.docs === 'incompleta' && r.docs_completa) return false;
+        if (filters.docs === 'caducats' && !r.docs_caducats.length) return false;
         if (filters.estat && r.status !== filters.estat) return false;
         if (nq) {
           const hay = norm(`${r.infant_nom} ${r.infant_cognoms} ${r.dni_nie} ${r.tutor_nom} ${r.tutor_cognoms} ${r.email}`);
@@ -325,13 +334,19 @@ export function createInscriptionService({ store, cry, catalog, config }) {
   }
 
   // ---------- documents ----------
-  async function uploadDoc(id, key, buf, originalName, actor) {
+  async function uploadDoc(id, key, buf, originalName, actor, expiresAt) {
     const spec = DOCS[key];
     if (!spec) throw notFound();
     if (!buf.length) throw new HttpError(400, 'empty', 'El fitxer és buit');
     const kind = sniffFile(buf);
     if (!kind) throw new HttpError(415, 'bad_type', 'Només s\'accepten fitxers PDF, JPG o PNG');
     return mutate(id, actor, async (rec) => {
+      let expires_at;
+      if (spec.expires) {
+        expires_at = isoDate(expiresAt);
+        if (!expires_at || expires_at < EXPIRY_MIN || expires_at > EXPIRY_MAX)
+          throw new HttpError(400, 'bad_expiry', 'Cal indicar la data de caducitat del document');
+      }
       const dirp = uploadsDir(rec);
       await fs.mkdir(dirp, { recursive: true, mode: 0o700 });
       let base = spec.base;
@@ -346,7 +361,7 @@ export function createInscriptionService({ store, cry, catalog, config }) {
       await store.writeFileAtomic(path.join(dirp, stored), cry.encryptFile(buf, `${rec.id}:${stored}`));
       const meta = {
         id: crypto.randomUUID(), stored, original_name: cleanName(originalName), mime: kind.mime, size: buf.length,
-        uploaded_at: new Date().toISOString(), uploaded_by: actor.id, status: 'pujat',
+        uploaded_at: new Date().toISOString(), uploaded_by: actor.id, status: 'pujat', ...(expires_at ? { expires_at } : {}),
       };
       let old = null;
       if (spec.multiple) (rec.docs[key] ??= []).push({ ...meta, n });
@@ -356,7 +371,7 @@ export function createInscriptionService({ store, cry, catalog, config }) {
       }
       if (old && old.stored !== stored) await fs.rm(path.join(dirp, old.stored), { force: true });
       const { stored: _s, n: _n, ...pub } = { ...meta, n };
-      return pub;
+      return { ...pub, expired: isExpired(pub) };
     });
   }
 
@@ -393,10 +408,30 @@ export function createInscriptionService({ store, cry, catalog, config }) {
     return mutate(id, actor, async (rec) => {
       const meta = findMeta(rec, key, fileId);
       if (!meta) throw notFound();
+      if (status === 'validat' && isExpired(meta))
+        throw new HttpError(409, 'expired', 'No es pot validar un document caducat. Cal que la família en pugi un de vigent.');
       meta.status = status;
       meta.validated_by = status === 'validat' ? actor.id : undefined;
       meta.validated_at = status === 'validat' ? new Date().toISOString() : undefined;
       return { ok: true, status };
+    });
+  }
+
+  async function setExpiry(id, key, fileId, date, actor) {
+    if (!DOCS[key]?.expires) throw notFound();
+    const d = isoDate(date);
+    if (!d || d < EXPIRY_MIN || d > EXPIRY_MAX) throw new HttpError(400, 'bad_expiry', 'Data de caducitat no vàlida');
+    return mutate(id, actor, async (rec) => {
+      const meta = findMeta(rec, key, fileId);
+      if (!meta) throw notFound();
+      meta.expires_at = d;
+      // si la família canvia la data d'un document ja validat, l'admin l'ha de tornar a validar
+      if (actor.role !== 'admin' && meta.status === 'validat') {
+        meta.status = 'pujat';
+        delete meta.validated_by;
+        delete meta.validated_at;
+      }
+      return { expires_at: d, expired: isExpired(meta), status: meta.status };
     });
   }
 
@@ -469,6 +504,7 @@ export function createInscriptionService({ store, cry, catalog, config }) {
     const cols = [
       ['id', ({ rec }) => rec.id],
       ['estat', ({ rec }) => rec.status],
+      ['any_casal', ({ rec }) => rec.season_year],
       ['data_inscripcio', ({ rec }) => rec.created_at],
       ['tutor_nom', ({ rec }) => rec.tutor.tutor_nom],
       ['tutor_cognoms', ({ rec }) => rec.tutor.tutor_cognoms],
@@ -512,6 +548,9 @@ export function createInscriptionService({ store, cry, catalog, config }) {
       ['total_pagat', ({ eco }) => eco.imports_pagats],
       ['pendent_de_pagament', ({ eco }) => eco.pendent_de_pagament],
       ['docs_completa', ({ s }) => yn(s.docs_completa)],
+      ['caducitat_identitat', ({ rec }) => rec.docs.identitat_infant?.expires_at],
+      ['caducitat_cat_salut', ({ rec }) => rec.docs.cat_salut?.expires_at],
+      ['docs_caducats', ({ s }) => s.docs_caducats.join(' | ')],
     ];
     for (let i = 1; i <= catalog.max_payments; i++) {
       const get = (field) => ({ dec }) => dec.pagaments.find((p) => p.numero_pagament === i)?.[field];
@@ -540,7 +579,7 @@ export function createInscriptionService({ store, cry, catalog, config }) {
 
   return {
     create, get, patch, submit, removeInscription, listForUser, listAll, toApi,
-    uploadDoc, readDoc, deleteDoc, validateDoc,
+    uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry,
     zipForInscription, exportUserData, deleteUserData, csvExport,
   };
 }

@@ -6,8 +6,9 @@ const $app = document.getElementById('app');
 const PROVINCES = ['Àlaba', 'Albacete', 'Alacant', 'Almeria', 'Àvila', 'Badajoz', 'Illes Balears', 'Barcelona', 'Burgos', 'Càceres', 'Cadis', 'Castelló', 'Ciudad Real', 'Còrdova', 'A Corunya', 'Conca', 'Girona', 'Granada', 'Guadalajara', 'Guipúscoa', 'Huelva', 'Osca', 'Jaén', 'La Rioja', 'Las Palmas', 'Lleó', 'Lleida', 'Lugo', 'Madrid', 'Màlaga', 'Múrcia', 'Navarra', 'Ourense', 'Astúries', 'Palència', 'Pontevedra', 'Salamanca', 'Santa Cruz de Tenerife', 'Cantàbria', 'Segòvia', 'Sevilla', 'Sòria', 'Tarragona', 'Terol', 'Toledo', 'València', 'Valladolid', 'Biscaia', 'Zamora', 'Saragossa', 'Ceuta', 'Melilla', 'Fora d\'Espanya'];
 const HOW_KNOWN = ['Web de RocRoi', 'Xarxes socials', 'Amics o família', 'Escola', 'Ja hi havíem participat', 'Altres'];
 const STEPS = ['Tutor/a', 'Participant', 'Logística', 'Casals i dinar', 'Documents', 'Resum i enviament'];
-const STATUS_LABEL = { pendent: 'Pendent', pujat: 'Pujat', validat: 'Validat' };
-const STATUS_CLASS = { pendent: 'grey', pujat: 'warn', validat: 'ok' };
+const STATUS_LABEL = { pendent: 'Pendent', pujat: 'Pujat', validat: 'Validat', caducat: 'Caducat' };
+const STATUS_CLASS = { pendent: 'grey', pujat: 'warn', validat: 'ok', caducat: 'bad' };
+const DOC_SHORT = { identitat_infant: 'DNI/identitat', cat_salut: 'CatSalut', monoparental: 'Monoparental' };
 
 // ---------------------------------------------------------------- utilitats DOM
 function h(tag, attrs, ...kids) {
@@ -29,6 +30,7 @@ function append(el, kids) {
   }
 }
 const fmtEur = (n) => new Intl.NumberFormat('ca-ES', { style: 'currency', currency: 'EUR' }).format(n ?? 0);
+const fmtDate = (iso) => (iso ? new Date(iso + 'T00:00:00').toLocaleDateString('ca-ES') : '');
 const fmtDateTime = (iso) => (iso ? new Date(iso).toLocaleString('ca-ES') : '');
 const fmtSize = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
 const weekLabel = (id) => state.catalog.weeks.find((w) => w.id === id)?.label ?? id;
@@ -205,7 +207,7 @@ function makeCtx(rec, { isAdmin = false } = {}) {
     return body;
   };
   ctx.applyServer = (srv, sentVersion) => {
-    for (const k of ['economy', 'docs', 'doc_status', 'required_docs', 'docs_completa', 'pagaments', 'admin', 'status', 'consents', 'updated_at', 'submitted_at'])
+    for (const k of ['economy', 'docs', 'doc_status', 'required_docs', 'docs_completa', 'docs_caducats', 'pagaments', 'admin', 'status', 'consents', 'updated_at', 'submitted_at'])
       ctx.rec[k] = srv[k];
     // només se sobreescriu el formulari local si no hi ha canvis pendents d'enviar
     const safe = sentVersion === undefined ? !ctx.dirty && !ctx.inflight : sentVersion === ctx.version;
@@ -393,59 +395,92 @@ function openPreview(ctx, key, file) {
   document.body.append(bg);
 }
 
-async function uploadFile(ctx, key, file) {
+async function uploadFile(ctx, key, file, expires) {
   if (file.size > state.catalog.max_upload_bytes) return toast(`El fitxer supera el límit de ${fmtSize(state.catalog.max_upload_bytes)}`, true);
   const res = await fetch(`/api/inscriptions/${ctx.rec.id}/docs/${key}`, {
     method: 'PUT', credentials: 'same-origin',
-    headers: { 'X-Requested-With': 'fetch', 'X-Filename': encodeURIComponent(file.name), 'Content-Type': file.type || 'application/octet-stream' },
+    headers: { 'X-Requested-With': 'fetch', 'X-Filename': encodeURIComponent(file.name), 'Content-Type': file.type || 'application/octet-stream', ...(expires ? { 'X-Expires': expires } : {}) },
     body: file,
   });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, data?.error);
+  return data.file;
 }
 
 function stepDocs(ctx) {
   const r = ctx.rec;
-  const fileRow = (key, f) => h('div', { class: 'filechip' },
+  ctx.pendingExp ??= {};
+  const reloadDraw = async () => { await ctx.reload(); ctx.rerender(); };
+  const fileRow = (d, f) => h('div', { class: 'filechip' },
     h('span', {}, f.original_name, ' ', h('span', { class: 'muted' }, `(${fmtSize(f.size)})`)),
-    chip(STATUS_LABEL[f.status] ?? f.status, STATUS_CLASS[f.status] ?? 'grey'),
-    h('button', { class: 'secondary small', type: 'button', onclick: () => openPreview(ctx, key, f) }, 'Veure'),
-    h('a', { class: 'btn secondary small', href: `/api/inscriptions/${r.id}/docs/${key}/${f.id}?download=1` }, 'Descarrega'),
-    ctx.isAdmin ? h('button', { class: 'secondary small', type: 'button', onclick: () => validate(key, f) }, f.status === 'validat' ? 'Desvalida' : 'Valida') : null,
-    h('button', { class: 'danger small', type: 'button', onclick: () => remove(key, f) }, 'Elimina'));
+    f.expired ? chip('Caducat', 'bad') : chip(STATUS_LABEL[f.status] ?? f.status, STATUS_CLASS[f.status] ?? 'grey'),
+    d.expires ? h('label', { class: 'small' }, 'Caduca: ', h('input', {
+      type: 'date', value: f.expires_at ?? '', class: 'inline-date',
+      onchange: async (e) => {
+        if (!e.target.value) return;
+        try {
+          const res = await api('PATCH', `/api/inscriptions/${r.id}/docs/${d.key}/${f.id}`, { expires_at: e.target.value });
+          toast(res.expired ? 'Data desada: el document continua caducat' : 'Data de caducitat desada', res.expired);
+          await reloadDraw();
+        } catch (err) { toast(err.message, true); }
+      },
+    })) : null,
+    h('button', { class: 'secondary small', type: 'button', onclick: () => openPreview(ctx, d.key, f) }, 'Veure'),
+    h('a', { class: 'btn secondary small', href: `/api/inscriptions/${r.id}/docs/${d.key}/${f.id}?download=1` }, 'Descarrega'),
+    ctx.isAdmin ? h('button', {
+      class: 'secondary small', type: 'button', disabled: f.expired && f.status !== 'validat',
+      title: f.expired && f.status !== 'validat' ? 'Document caducat: no es pot validar' : '',
+      onclick: () => validate(d.key, f),
+    }, f.status === 'validat' ? 'Desvalida' : 'Valida') : null,
+    h('button', { class: 'danger small', type: 'button', onclick: () => remove(d.key, f) }, 'Elimina'));
   async function validate(key, f) {
     try {
       await api('POST', `/api/inscriptions/${r.id}/docs/${key}/${f.id}/validate`, { status: f.status === 'validat' ? 'pujat' : 'validat' });
-      await ctx.reload();
-      ctx.rerender();
+      await reloadDraw();
     } catch (e) { toast(e.message, true); }
   }
   async function remove(key, f) {
     if (!confirm(`Vols eliminar "${f.original_name}"?`)) return;
     try {
       await api('DELETE', `/api/inscriptions/${r.id}/docs/${key}/${f.id}`);
-      await ctx.reload();
-      ctx.rerender();
+      await reloadDraw();
     } catch (e) { toast(e.message, true); }
   }
   const row = (d) => {
     const files = d.multiple ? r.docs[d.key] ?? [] : r.docs[d.key] ? [r.docs[d.key]] : [];
     const st = r.doc_status[d.key];
     const input = h('input', { type: 'file', accept: '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png', multiple: !!d.multiple, onchange: async (e) => {
-      await ctx.flush();
-      for (const f of e.target.files) {
-        try { await uploadFile(ctx, d.key, f); toast('Fitxer pujat'); } catch (err) { toast(err.message, true); }
+      const chosen = [...e.target.files];
+      const exp = ctx.pendingExp[d.key];
+      if (d.expires && !exp) {
+        toast('Indica primer la data de caducitat del document', true);
+        e.target.value = '';
+        return;
       }
-      await ctx.reload();
-      ctx.rerender();
+      await ctx.flush();
+      for (const f of chosen) {
+        try {
+          const up = await uploadFile(ctx, d.key, f, exp);
+          up.expired ? toast('Document pujat, però està caducat: cal un document vigent', true) : toast('Fitxer pujat');
+        } catch (err) { toast(err.message, true); }
+      }
+      delete ctx.pendingExp[d.key];
+      await reloadDraw();
     } });
+    const dateIn = d.expires ? h('label', { class: 'field' + (st === 'pendent' || st === 'caducat' ? '' : '') }, 'Data de caducitat del document ', h('span', { class: 'req' }, '*'),
+      h('input', { type: 'date', class: 'inline-date', value: ctx.pendingExp[d.key] ?? '', oninput: (e) => (ctx.pendingExp[d.key] = e.target.value) }),
+      h('div', { class: 'hint' }, 'Surt escrita al propi document. Indica-la abans de triar el fitxer.')) : null;
     const required = r.required_docs.includes(d.key);
     return h('div', { class: 'docrow' },
       h('div', { class: 'label' }, h('strong', {}, d.label), ' ', required ? chip('Obligatori', 'bad') : chip(d.key === 'fitxa_salut' && r.participant.te_malaltia === true ? 'Recomanat' : 'Opcional', 'grey'), ' ', chip(STATUS_LABEL[st], STATUS_CLASS[st])),
-      h('div', { class: 'files' }, files.map((f) => fileRow(d.key, f)), h('label', { class: 'small muted' }, files.length && !d.multiple ? 'Substitueix per: ' : d.multiple ? 'Afegeix un fitxer: ' : 'Puja el fitxer: ', input)));
+      h('div', { class: 'files' }, files.map((f) => fileRow(d, f)), dateIn,
+        h('label', { class: 'small muted' }, files.length && !d.multiple ? 'Substitueix per: ' : d.multiple ? 'Afegeix un fitxer: ' : 'Puja el fitxer: ', input)));
   };
   const visible = state.catalog.docs.filter((d) => d.key !== 'monoparental' || r.es_familia_monoparental === true);
+  const expired = r.docs_caducats ?? [];
   return h('div', {},
+    expired.length ? h('div', { class: 'note bad' }, h('strong', {}, '⚠ Document caducat: '), expired.map((k) => DOC_SHORT[k] ?? k).join(', '),
+      '. Cal pujar-ne un de vigent amb la nova data de caducitat (o corregir la data si s\'havia escrit malament).') : null,
     h('div', { class: 'note info' }, 'Formats: PDF, JPG o PNG, màxim ', fmtSize(state.catalog.max_upload_bytes), ' per fitxer. Els documents es guarden xifrats i només els pot veure la teva família i l\'organització.'),
     fYesNo(ctx, 'es_familia_monoparental', 'Família monoparental?', { hint: 'Si ho és, podràs adjuntar el document acreditatiu per optar al 10% de descompte (validat per l\'organització).' }),
     visible.map(row));
@@ -464,11 +499,14 @@ async function dashboardView() {
     const name = [i.participant.infant_nom, i.participant.infant_cognoms].filter(Boolean).join(' ') || 'Inscripció sense nom';
     const e = i.economy;
     const missing = i.required_docs.filter((k) => i.doc_status[k] === 'pendent').length;
+    const expired = i.docs_caducats.length;
     return h('div', { class: 'card child-card' },
       h('div', {},
         h('h3', {}, name, ' ', i.status === 'submitted' ? chip('Enviada', 'ok') : chip('Esborrany', 'grey')),
         h('div', { class: 'muted small' }, `${new Set([...i.calendar.setmanes_mati, ...i.calendar.setmanes_tarda]).size} setmanes de casal · Total ${fmtEur(e.valor_total)} · Pagat ${fmtEur(e.imports_pagats)} · `, h('strong', {}, `Pendent ${fmtEur(e.pendent_de_pagament)}`)),
-        h('div', { style: '' }, missing ? chip(`${missing} document${missing > 1 ? 's' : ''} pendent${missing > 1 ? 's' : ''}`, 'warn') : chip('Documentació completa', 'ok'))),
+        h('div', {},
+          expired ? chip(`⚠ ${i.docs_caducats.map((k) => DOC_SHORT[k] ?? k).join(', ')}: caducat`, 'bad') : null, ' ',
+          missing ? chip(`${missing} document${missing > 1 ? 's' : ''} pendent${missing > 1 ? 's' : ''}`, 'warn') : expired ? null : chip('Documentació completa', 'ok'))),
       h('div', { class: 'row tight' },
         h('a', { class: 'btn', href: `#/i/${i.id}` }, i.status === 'submitted' ? 'Veure / editar' : 'Continua'),
         h('button', { class: 'danger small', onclick: async () => {
@@ -513,6 +551,7 @@ async function wizardView(id, step) {
       errs.length ? h('div', { class: 'note bad' }, h('strong', {}, 'Cal corregir:'), h('ul', {}, errs.map(([p, m]) => h('li', {}, m, ' ', h('button', { class: 'link', type: 'button', onclick: () => { cur = stepOfError(p); draw(); } }, '(anar-hi)'))))) : null,
       h('h3', {}, 'Resum econòmic'), econBox(c),
       h('h3', {}, 'Documentació'),
+      r.docs_caducats?.length ? h('div', { class: 'note bad' }, '⚠ Document caducat: ', r.docs_caducats.map((k) => DOC_SHORT[k] ?? k).join(', '), '. Torna al pas 5 per pujar-ne un de vigent.') : null,
       missingDocs.length ? h('div', { class: 'note' }, 'Pendent de pujar: ', missingDocs.map((k) => state.catalog.docs.find((d) => d.key === k).label).join('; '), '. Pots enviar la inscripció i pujar-los després.') : chip('Documentació obligatòria completa', 'ok'),
       h('h3', {}, 'Consentiments'),
       fCheck(c, 'accepta_privacitat', ['Sí, accepto la ', h('a', { href: 'https://rocroi.com/ca/politica-privacitat.html', target: '_blank', rel: 'noopener' }, 'Política de Privacitat'), ' i ', h('a', { href: 'https://rocroi.com/ca/cookies.html', target: '_blank', rel: 'noopener' }, 'cookies'), ' de rocroi.com'], { req: true }),
@@ -601,7 +640,8 @@ async function adminListView() {
     try {
       const { inscriptions } = await api('GET', `/api/admin/inscriptions?${qs()}`);
       const pend = inscriptions.reduce((s, r) => s + Math.max(0, r.pendent_de_pagament), 0);
-      summaryBox.textContent = `${inscriptions.length} inscripcions · Total pendent de cobrar: ${fmtEur(pend)}`;
+      const nExp = inscriptions.filter((r) => r.docs_caducats.length).length;
+      summaryBox.textContent = `${inscriptions.length} inscripcions · Total pendent de cobrar: ${fmtEur(pend)}` + (nExp ? ` · ⚠ ${nExp} amb documents caducats` : '');
       tableBox.replaceChildren(h('table', { class: 'grid' },
         h('thead', {}, h('tr', {}, ['Participant', 'Tutor/a', 'Contacte', 'Setmanes', 'Casal', 'Total', 'Pagat', 'Pendent', 'Pagament', 'Docs', 'Samarreta', 'Estat', ''].map((t) => h('th', {}, t)))),
         h('tbody', {}, inscriptions.map((r) => h('tr', {},
@@ -612,7 +652,7 @@ async function adminListView() {
           h('td', { class: 'small' }, r.tipus.join(', ')),
           h('td', { class: 'num' }, fmtEur(r.valor_total)), h('td', { class: 'num' }, fmtEur(r.imports_pagats)), h('td', { class: 'num' }, fmtEur(r.pendent_de_pagament)),
           h('td', {}, r.pagament_estat === 'pagat' ? chip('Pagat', 'ok') : chip('Pendent', 'warn')),
-          h('td', {}, r.docs_completa ? chip('Completa', 'ok') : chip('Incompleta', 'warn')),
+          h('td', {}, r.docs_caducats.length ? chip(`⚠ Caducat: ${r.docs_caducats.map((k) => DOC_SHORT[k] ?? k).join(', ')}`, 'bad') : r.docs_completa ? chip('Completa', 'ok') : chip('Incompleta', 'warn')),
           h('td', {}, r.samarreta_entregada ? chip('Entregada', 'ok') : chip('Pendent', 'grey')),
           h('td', {}, r.status === 'submitted' ? chip('Enviada', 'ok') : chip('Esborrany', 'grey')),
           h('td', {}, h('a', { class: 'btn small', href: `#/admin/i/${r.id}` }, 'Obre')))))));
@@ -626,7 +666,7 @@ async function adminListView() {
       sel('week', 'Setmana', cat.weeks.map((w) => [w.id, w.label])),
       sel('tipus', 'Tipus de casal', cat.casal_types.map((t) => [t, t])),
       sel('pagament', 'Pagament', [['pendent', 'Pendent'], ['pagat', 'Pagat']]),
-      sel('docs', 'Documentació', [['completa', 'Completa'], ['incompleta', 'Incompleta']]),
+      sel('docs', 'Documentació', [['completa', 'Completa'], ['incompleta', 'Incompleta'], ['caducats', '⚠ Amb documents caducats']]),
       sel('estat', 'Estat', [['submitted', 'Enviada'], ['draft', 'Esborrany']])),
       summaryBox), tableBox), { wide: true }));
   load();
@@ -637,6 +677,7 @@ async function adminDetailView(id) {
   const { inscription } = await api('GET', `/api/inscriptions/${id}`);
   const ctx = makeCtx(inscription, { isAdmin: true });
   const box = h('div', {});
+  const alertBox = h('div', {});
   const title = [inscription.participant.infant_nom, inscription.participant.infant_cognoms].filter(Boolean).join(' ') || 'Inscripció';
 
   // pagaments
@@ -684,6 +725,7 @@ async function adminDetailView(id) {
 
   function draw() {
     ctx.ecoBoxes = [];
+    alertBox.replaceChildren(...(ctx.rec.docs_caducats?.length ? [h('div', { class: 'note bad' }, h('strong', {}, '⚠ Documents caducats: '), ctx.rec.docs_caducats.map((k) => DOC_SHORT[k] ?? k).join(', '))] : []));
     box.replaceChildren(
       h('div', { class: 'card' }, h('h2', {}, 'Resum econòmic i pagaments'), econBox(ctx), h('h3', {}, 'Control de pagaments'), h('div', { class: 'tablewrap' }, payTable()),
         h('p', {}, h('button', { onclick: savePays }, 'Desa els pagaments'))),
@@ -709,7 +751,7 @@ async function adminDetailView(id) {
   mount(layout(h('div', {},
     h('div', { class: 'spread' }, h('h1', {}, title, ' ', inscription.status === 'submitted' ? chip('Enviada', 'ok') : chip('Esborrany', 'grey')), h('div', { class: 'row tight' }, ctx.saveEl, h('a', { class: 'btn secondary', href: `/api/admin/inscriptions/${id}/zip` }, 'Descarrega ZIP'), h('a', { class: 'btn secondary', href: '#/admin' }, '← Llista'))),
     h('p', { class: 'muted small' }, `Creada ${fmtDateTime(inscription.created_at)} · Última modificació ${fmtDateTime(inscription.updated_at)}`),
-    box), { wide: true }));
+    alertBox, box), { wide: true }));
 }
 
 async function auditView() {

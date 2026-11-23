@@ -11,7 +11,7 @@ cp .env.example .env
 npm run gen-key          # copia el valor a ENCRYPTION_KEY dins .env (i en fas còpia segura!)
 # omple ADMIN_EMAIL i ADMIN_PASSWORD (mínim 10 caràcters) a .env
 npm start                # http://localhost:3000
-npm test                 # 14 proves d'integració
+npm test                 # 19 proves
 ```
 
 Crear/promoure un admin manualment: `npm run create-admin -- correu@exemple.cat "contrasenya-llarga"`.
@@ -20,7 +20,7 @@ Crear/promoure un admin manualment: `npm run create-admin -- correu@exemple.cat 
 
 ## Configuració de tarifes (PENDENT de dades de l'organització)
 
-`config/catalog.json` és l'única font de veritat de setmanes, tipus de casal i tarifes.
+`config/catalog.json` és la font de veritat de tipus de casal i tarifes (les setmanes es generen soles, vegeu més avall).
 Les tarifes de **matí** (per tipus de casal) i de **tarda** són `null`: mentre ho siguin, comptaran 0 € i
 l'aplicació ho avisa. Omple `per_week` i reinicia. Es poden fixar excepcions per setmana amb `"overrides": {"w03": 120}`.
 Dinar: 48 €/setmana i 11 €/dia (ja configurat).
@@ -65,3 +65,21 @@ Opcional. Omple `GOOGLE_CLIENT_ID/SECRET` i/o `FACEBOOK_APP_ID/SECRET` i registr
 - Dinars = setmanes × 48 € + dies solts × 11 € (els dies dins d'una setmana completa s'ignoren automàticament).
 - Descompte monoparental 10 %: s'aplica **només quan l'admin valida el document**; l'admin pot fixar un % manual (germans…).
 - Pendent = total − suma dels pagaments (fins a 11). Admin: exportació CSV compatible amb Excel (`;`, coma decimal, BOM) i ZIP per participant.
+
+## Setmanes automàtiques (no cal tocar res cada any)
+
+Les setmanes (dilluns–divendres) es generen soles: la primera és la que conté el **22 de juny** i l'última la que conté l'**1 de setembre**
+(si aquest dia cau en cap de setmana, compta la setmana següent). Són els ancoratges `season.start_anchor` / `end_anchor` de `config/catalog.json`.
+Així el 2026 surten les 11 setmanes originals (22 juny → 4 setembre) i el 2027 serien 21 juny → 3 setembre. El nombre de setmanes pot variar entre 10 i 12.
+
+L'any és automàtic: l'any en curs fins que acaba l'última setmana i, a partir d'aleshores, el següent. Es pot forçar amb `SEASON_YEAR=2026` a `.env`.
+En arrencar, el servidor mostra la temporada activa. Cada inscripció desa l'any (`season_year`) i el CSV l'inclou (`any_casal`).
+Quan comenci una temporada nova, arxiva o buida `storage/` (els identificadors de setmana `w01…` són relatius a l'any).
+
+## Caducitat dels documents
+
+DNI/identitat, CatSalut i document de família monoparental exigeixen una **data de caducitat** en pujar-los (el navegador la demana abans de triar el fitxer; el servidor ho valida).
+- Si la data ja ha passat, el document es desa però queda **Caducat**: alerta vermella a la família (llista, pas Documents i pas Resum) i a l'admin (llista amb filtre "Amb documents caducats", fitxa, i columnes al CSV).
+- Un document caducat no compta com a documentació completa i l'admin **no el pot validar**.
+- La família (o l'admin) pot corregir la data sense tornar a pujar el fitxer; si la canvia la família sobre un document ja validat, l'admin l'ha de tornar a validar.
+- Per canviar quins documents tenen caducitat: `expires: true` a `DOCS` (`src/lib/schema.js`).

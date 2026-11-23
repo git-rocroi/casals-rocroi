@@ -5,6 +5,7 @@ import { createStore } from './lib/store.js';
 import { createCrypto, parseKey, hashPassword } from './lib/crypto.js';
 import { createUsers, createSessions, createAudit, createLimiter, normEmail } from './lib/accounts.js';
 import { createInscriptionService } from './lib/inscriptions.js';
+import { loadCatalog } from './lib/calendar.js';
 import { HttpError, sendJSON, readBody, parseCookies, clientIp } from './lib/http.js';
 import { buildRoutes, PARAM_VALIDATORS, SESSION_COOKIE } from './routes.js';
 
@@ -19,7 +20,7 @@ const MIME = {
 };
 
 export async function createApp(config, { catalog } = {}) {
-  catalog ??= JSON.parse(await fs.readFile(config.catalogFile, 'utf8'));
+  catalog ??= await loadCatalog(config.catalogFile, { year: config.seasonYear, tz: config.timezone });
   const store = await createStore(config.storageDir);
   const cry = createCrypto(parseKey(config.encryptionKey));
   const users = createUsers(store);

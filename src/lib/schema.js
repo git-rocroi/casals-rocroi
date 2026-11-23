@@ -5,12 +5,15 @@
 
 export const DOCS = {
   fitxa_salut: { base: 'fitxa_salut', label: 'Fitxa de salut (en cas de malaltia)' },
-  identitat_infant: { base: 'dni_infant', label: "Document d'identitat de l'infant (DNI/NIE/Passaport/Llibre de família)", required: true },
-  cat_salut: { base: 'cat_salut', label: "Carnet de CatSalut de l'infant", required: true },
+  identitat_infant: { base: 'dni_infant', label: "Document d'identitat de l'infant (DNI/NIE/Passaport/Llibre de família)", required: true, expires: true },
+  cat_salut: { base: 'cat_salut', label: "Carnet de CatSalut de l'infant", required: true, expires: true },
   autoritzacio: { base: 'autoritzacio', label: "Fitxa d'autorització cumplimentada i signada", required: true },
-  monoparental: { base: 'monoparental', label: 'Document acreditatiu família monoparental (10% de descompte)' },
+  monoparental: { base: 'monoparental', label: 'Document acreditatiu família monoparental (10% de descompte)', expires: true },
   justificants_pagament: { base: 'justificant_pagament', label: 'Justificants de pagament', multiple: true },
 };
+
+export const EXPIRY_MIN = '1950-01-01';
+export const EXPIRY_MAX = '2100-12-31';
 
 export const CONSENT_KEYS = ['accepta_privacitat', 'accepta_salut', 'accepta_newsletter'];
 export const SENSITIVE_PARTICIPANT = [
@@ -26,7 +29,7 @@ export const SENSITIVE_PARTICIPANT = [
 // ---------- coercions ----------
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : typeof v === 'number' ? String(v).slice(0, max) : '');
 const bool = (v) => (v === true || v === 'true' ? true : v === false || v === 'false' ? false : null);
-const isoDate = (v) => {
+export const isoDate = (v) => {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return '';
   const d = new Date(v + 'T00:00:00Z');
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v ? '' : v;

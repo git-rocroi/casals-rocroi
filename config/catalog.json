@@ -1,19 +1,10 @@
 {
-  "_nota": "Aquest fitxer és l'única font de veritat de setmanes, tipus de casal i tarifes. Els valors null a 'tariffs' estan PENDENTS de confirmar amb l'organització: mentre siguin null, els imports de matí/tarda compten 0 i l'API marca tarifes_pendents=true.",
-  "year": 2026,
-  "weeks": [
-    { "id": "w01", "start": "2026-06-22", "end": "2026-06-26", "label": "22 al 26 de juny" },
-    { "id": "w02", "start": "2026-06-29", "end": "2026-07-03", "label": "29 de juny al 3 de juliol" },
-    { "id": "w03", "start": "2026-07-06", "end": "2026-07-10", "label": "6 al 10 de juliol" },
-    { "id": "w04", "start": "2026-07-13", "end": "2026-07-17", "label": "13 al 17 de juliol" },
-    { "id": "w05", "start": "2026-07-20", "end": "2026-07-24", "label": "20 al 24 de juliol" },
-    { "id": "w06", "start": "2026-07-27", "end": "2026-07-31", "label": "27 al 31 de juliol" },
-    { "id": "w07", "start": "2026-08-03", "end": "2026-08-07", "label": "3 al 7 d'agost" },
-    { "id": "w08", "start": "2026-08-10", "end": "2026-08-14", "label": "10 al 14 d'agost" },
-    { "id": "w09", "start": "2026-08-17", "end": "2026-08-21", "label": "17 al 21 d'agost" },
-    { "id": "w10", "start": "2026-08-24", "end": "2026-08-28", "label": "24 al 28 d'agost" },
-    { "id": "w11", "start": "2026-08-31", "end": "2026-09-04", "label": "31 d'agost al 4 de setembre" }
-  ],
+  "_nota": "Font de veritat de tipus de casal i tarifes. Els valors null a 'tariffs' estan PENDENTS de confirmar amb l'organització: mentre siguin null, els imports de matí/tarda compten 0 i l'API marca tarifes_pendents=true. Les setmanes NO es llisten aquí: es generen soles cada any a partir de 'season'.",
+  "season": {
+    "_nota": "Primera setmana = la setmana (dl-dv) que conté start_anchor; última = la que conté end_anchor (si l'ancoratge cau en cap de setmana, compta la setmana següent). Format MM-DD. L'any és automàtic (l'en curs fins que acaba el casal; després, el següent) o es força amb SEASON_YEAR a .env.",
+    "start_anchor": "06-22",
+    "end_anchor": "09-01"
+  },
   "casal_types": [
     "MATÍ C.ESTIU",
     "MATÍ C.ESPORTIU",

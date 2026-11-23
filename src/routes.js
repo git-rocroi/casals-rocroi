@@ -64,7 +64,7 @@ export function buildRoutes(d) {
       discounts: catalog.discounts,
       min_age_dni_required: catalog.min_age_dni_required,
       max_upload_bytes: config.maxUploadBytes,
-      docs: Object.entries(DOCS).map(([key, v]) => ({ key, label: v.label, required: !!v.required, multiple: !!v.multiple })),
+      docs: Object.entries(DOCS).map(([key, v]) => ({ key, label: v.label, required: !!v.required, multiple: !!v.multiple, expires: !!v.expires })),
     });
   });
 
@@ -258,8 +258,9 @@ export function buildRoutes(d) {
     } catch {
       /* nom invàlid: es manté el per defecte */
     }
-    const meta = await insc.uploadDoc(ctx.params.id, ctx.params.key, buf, name, actorOf(ctx));
-    await act(ctx, 'doc.upload', { inscription_id: ctx.params.id, doc: ctx.params.key, file_id: meta.id, size: meta.size });
+    const exp = ctx.req.headers['x-expires'];
+    const meta = await insc.uploadDoc(ctx.params.id, ctx.params.key, buf, name, actorOf(ctx), typeof exp === 'string' ? exp : undefined);
+    await act(ctx, 'doc.upload', { inscription_id: ctx.params.id, doc: ctx.params.key, file_id: meta.id, size: meta.size, expires_at: meta.expires_at });
     ctx.json(201, { file: meta });
   });
 
@@ -275,6 +276,13 @@ export function buildRoutes(d) {
       'Content-Type': meta.mime,
       'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(meta.original_name)}`,
     });
+  });
+
+  add('PATCH', '/api/inscriptions/:id/docs/:key/:fileId', 'user', async (ctx) => {
+    const { expires_at } = await ctx.body();
+    const r = await insc.setExpiry(ctx.params.id, ctx.params.key, ctx.params.fileId, expires_at, actorOf(ctx));
+    await act(ctx, 'doc.update_expiry', { inscription_id: ctx.params.id, doc: ctx.params.key, file_id: ctx.params.fileId, expires_at: r.expires_at });
+    ctx.json(200, r);
   });
 
   add('DELETE', '/api/inscriptions/:id/docs/:key/:fileId', 'user', async (ctx) => {

@@ -128,3 +128,6 @@ table.grid td.num { text-align: right; font-variant-numeric: tabular-nums; white
   .child-card { grid-template-columns: 1fr; }
   h1 { font-size: 1.35rem; }
 }
+
+input.inline-date { display: inline-block; width: auto; margin: 0 0 0 .3rem; padding: .2rem .4rem; font-size: .85rem; }
+.files label.field { margin: .2rem 0; font-size: .85rem; }

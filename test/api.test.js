@@ -7,10 +7,12 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { loadConfig, ROOT } from '../src/config.js';
 import { createApp } from '../src/server.js';
+import { loadCatalog } from '../src/lib/calendar.js';
 
 let app, base, tmp, adminJar;
 const KEY = crypto.randomBytes(32).toString('base64');
 
+const EXP = { 'X-Expires': '2099-12-31' };
 const PDF = Buffer.concat([Buffer.from('%PDF-1.4\nSECRET-CONTENT-12345\n'), crypto.randomBytes(200)]);
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(100)]);
 
@@ -65,7 +67,7 @@ before(async () => {
   const config = loadConfig({
     STORAGE_DIR: tmp, ENCRYPTION_KEY: KEY, PORT: '0', ADMIN_EMAIL: 'admin@rocroi.test', ADMIN_PASSWORD: 'admin-password-123', COOKIE_SECURE: 'false', REGISTER_LIMIT_PER_HOUR: '1000',
   });
-  const catalog = JSON.parse(await fs.readFile(config.catalogFile, 'utf8'));
+  const catalog = await loadCatalog(config.catalogFile, { year: 2026 });
   for (const t of Object.values(catalog.tariffs.mati)) t.per_week = 100;
   catalog.tariffs.tarda.per_week = 40;
   app = await createApp(config, { catalog });
@@ -203,7 +205,7 @@ test('documents: pujada, xifratge en disc, descàrrega, aïllament entre usuaris
   const b = await newTutor('docs-b@test.cat');
   const id = (await a.call('POST', '/api/inscriptions', {})).data.inscription.id;
 
-  const up = await a.call('PUT', `/api/inscriptions/${id}/docs/identitat_infant`, PDF, { headers: { 'X-Filename': encodeURIComponent('DNI Pau.pdf'), 'Content-Type': 'application/pdf' } });
+  const up = await a.call('PUT', `/api/inscriptions/${id}/docs/identitat_infant`, PDF, { headers: { 'X-Filename': encodeURIComponent('DNI Pau.pdf'), 'Content-Type': 'application/pdf', ...EXP } });
   assert.equal(up.status, 201, JSON.stringify(up.data));
   const fid = up.data.file.id;
   assert.equal(up.data.file.mime, 'application/pdf');
@@ -234,7 +236,7 @@ test('documents: pujada, xifratge en disc, descàrrega, aïllament entre usuaris
   assert.equal((await a.call('PUT', `/api/inscriptions/${id}/docs/inexistent`, PDF)).status, 404);
 
   // substituir (PNG) elimina el fitxer anterior; justificants múltiples
-  const rep = await a.call('PUT', `/api/inscriptions/${id}/docs/identitat_infant`, PNG);
+  const rep = await a.call('PUT', `/api/inscriptions/${id}/docs/identitat_infant`, PNG, { headers: EXP });
   assert.equal(rep.status, 201);
   const files = await fs.readdir(path.join(tmp, 'uploads', userId, id));
   assert.deepEqual(files.sort(), ['dni_infant.png']);
@@ -306,7 +308,7 @@ test('descompte monoparental: només amb el document validat per l\'admin; overr
   f.es_familia_monoparental = true;
   const base = (await t.call('PATCH', `/api/inscriptions/${id}`, f)).data.inscription.economy;
   assert.equal(base.dte_percentatge, 0);
-  const up = await t.call('PUT', `/api/inscriptions/${id}/docs/monoparental`, PDF);
+  const up = await t.call('PUT', `/api/inscriptions/${id}/docs/monoparental`, PDF, { headers: EXP });
   assert.equal((await t.call('GET', `/api/inscriptions/${id}`)).data.inscription.economy.dte_percentatge, 0);
   await adminJar.call('POST', `/api/inscriptions/${id}/docs/monoparental/${up.data.file.id}/validate`, { status: 'validat' });
   const after = (await t.call('GET', `/api/inscriptions/${id}`)).data.inscription.economy;
@@ -358,12 +360,86 @@ test('admin: llista amb filtres, cerca per DNI, CSV (BOM, ; i antiinjecció) i Z
   assert.ok(Buffer.compare(extracted, PDF) === 0);
 });
 
+test('caducitat: obligatòria en pujar, alerta si caducat, bloqueja la validació i es pot corregir', async () => {
+  const t = await newTutor('caduca@test.cat');
+  const other = await newTutor('caduca-altre@test.cat');
+  const id = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  await t.call('PATCH', `/api/inscriptions/${id}`, validForm());
+  const url = `/api/inscriptions/${id}/docs/identitat_infant`;
+
+  // sense data / data invàlida -> 400
+  const noDate = await t.call('PUT', url, PDF);
+  assert.equal(noDate.status, 400);
+  assert.equal(noDate.data.error.code, 'bad_expiry');
+  assert.equal((await t.call('PUT', url, PDF, { headers: { 'X-Expires': '31/12/2030' } })).status, 400);
+  assert.equal((await t.call('PUT', url, PDF, { headers: { 'X-Expires': '2030-02-31' } })).status, 400);
+  // un document sense data no s'ha desat
+  assert.equal((await t.call('GET', `/api/inscriptions/${id}`)).data.inscription.doc_status.identitat_infant, 'pendent');
+
+  // data passada: s'accepta però queda marcat com a caducat
+  const up = await t.call('PUT', url, PDF, { headers: { 'X-Expires': '2020-01-01' } });
+  assert.equal(up.status, 201);
+  assert.equal(up.data.file.expired, true);
+  assert.equal(up.data.file.expires_at, '2020-01-01');
+  const fid = up.data.file.id;
+  const cur = (await t.call('GET', `/api/inscriptions/${id}`)).data.inscription;
+  assert.equal(cur.doc_status.identitat_infant, 'caducat');
+  assert.deepEqual(cur.docs_caducats, ['identitat_infant']);
+  assert.equal(cur.docs_completa, false);
+  assert.equal(cur.docs.identitat_infant.expired, true);
+
+  // l'admin ho veu a la llista, amb filtre, i al CSV
+  const row = (await adminJar.call('GET', '/api/admin/inscriptions?docs=caducats')).data.inscriptions.find((r) => r.id === id);
+  assert.ok(row);
+  assert.deepEqual(row.docs_caducats, ['identitat_infant']);
+  assert.ok(!(await adminJar.call('GET', '/api/admin/inscriptions?docs=caducats')).data.inscriptions.some((r) => r.docs_caducats.length === 0));
+  const csv = (await adminJar.call('GET', '/api/admin/export.csv?docs=caducats')).data.toString('utf8');
+  assert.match(csv.split('\r\n')[0], /caducitat_identitat;caducitat_cat_salut;docs_caducats/);
+  assert.ok(csv.includes('2020-01-01'));
+
+  // no es pot validar un document caducat
+  const v = await adminJar.call('POST', `${url}/${fid}/validate`, { status: 'validat' });
+  assert.equal(v.status, 409);
+  assert.equal(v.data.error.code, 'expired');
+
+  // només el propietari (o l'admin) pot corregir la data; docs sense caducitat no la tenen
+  assert.equal((await other.call('PATCH', `${url}/${fid}`, { expires_at: '2099-01-01' })).status, 404);
+  assert.equal((await t.call('PATCH', `${url}/${fid}`, { expires_at: 'avui' })).status, 400);
+  const autId = (await t.call('PUT', `/api/inscriptions/${id}/docs/autoritzacio`, PDF)).data.file.id;
+  assert.equal((await t.call('PATCH', `/api/inscriptions/${id}/docs/autoritzacio/${autId}`, { expires_at: '2099-01-01' })).status, 404);
+
+  const fix = await t.call('PATCH', `${url}/${fid}`, { expires_at: '2099-01-01' });
+  assert.equal(fix.status, 200);
+  assert.equal(fix.data.expired, false);
+  const after = (await t.call('GET', `/api/inscriptions/${id}`)).data.inscription;
+  assert.equal(after.doc_status.identitat_infant, 'pujat');
+  assert.deepEqual(after.docs_caducats, []);
+  assert.ok(!(await adminJar.call('GET', '/api/admin/inscriptions?docs=caducats')).data.inscriptions.some((r) => r.id === id));
+
+  // validat per l'admin; si la família canvia la data, cal tornar a validar
+  assert.equal((await adminJar.call('POST', `${url}/${fid}/validate`, { status: 'validat' })).status, 200);
+  assert.equal((await t.call('GET', `/api/inscriptions/${id}`)).data.inscription.doc_status.identitat_infant, 'validat');
+  const chg = await t.call('PATCH', `${url}/${fid}`, { expires_at: '2098-06-01' });
+  assert.equal(chg.data.status, 'pujat');
+  // l'admin pot canviar-la sense perdre la validació
+  await adminJar.call('POST', `${url}/${fid}/validate`, { status: 'validat' });
+  assert.equal((await adminJar.call('PATCH', `${url}/${fid}`, { expires_at: '2097-06-01' })).data.status, 'validat');
+
+  // reemplaçar un document també exigeix una nova data
+  assert.equal((await t.call('PUT', url, PNG)).status, 400);
+  assert.equal((await t.call('PUT', url, PNG, { headers: EXP })).status, 201);
+
+  // auditoria
+  const ev = (await adminJar.call('GET', '/api/admin/audit?limit=1000')).data.events;
+  assert.ok(ev.some((e) => e.action === 'doc.update_expiry' && e.inscription_id === id));
+});
+
 test('RGPD: exportació de dades i supressió de compte amb fitxers físics', async () => {
   const t = await newTutor('rgpd@test.cat');
   const userId = (await t.call('GET', '/api/auth/me')).data.user.id;
   const id = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
   await t.call('PATCH', `/api/inscriptions/${id}`, validForm());
-  await t.call('PUT', `/api/inscriptions/${id}/docs/cat_salut`, PNG);
+  await t.call('PUT', `/api/inscriptions/${id}/docs/cat_salut`, PNG, { headers: EXP });
 
   const exp = await t.call('GET', '/api/me/export');
   assert.equal(exp.status, 200);

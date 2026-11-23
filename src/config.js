@@ -32,6 +32,8 @@ export function loadConfig(overrides = {}) {
     cookieSecure: env.COOKIE_SECURE ? env.COOKIE_SECURE === 'true' : publicUrl.startsWith('https://'),
     trustProxy: env.TRUST_PROXY === 'true',
     sessionDays: Number(env.SESSION_DAYS || 7),
+    timezone: env.TIMEZONE || 'Europe/Madrid',
+    seasonYear: env.SEASON_YEAR ? Number(env.SEASON_YEAR) : null,
     registerLimitPerHour: Number(env.REGISTER_LIMIT_PER_HOUR || 20),
     maxUploadBytes: Number(env.MAX_UPLOAD_MB || 10) * 1024 * 1024,
     adminEmail: env.ADMIN_EMAIL || '',
