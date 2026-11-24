@@ -6,6 +6,7 @@ import { createCrypto, parseKey, hashPassword } from './lib/crypto.js';
 import { createUsers, createSessions, createAudit, createLimiter, normEmail } from './lib/accounts.js';
 import { createInscriptionService } from './lib/inscriptions.js';
 import { loadCatalog } from './lib/calendar.js';
+import { createTariffs } from './lib/tariffs.js';
 import { HttpError, sendJSON, readBody, parseCookies, clientIp } from './lib/http.js';
 import { buildRoutes, PARAM_VALIDATORS, SESSION_COOKIE } from './routes.js';
 
@@ -23,12 +24,14 @@ export async function createApp(config, { catalog } = {}) {
   catalog ??= await loadCatalog(config.catalogFile, { year: config.seasonYear, tz: config.timezone });
   const store = await createStore(config.storageDir);
   const cry = createCrypto(parseKey(config.encryptionKey));
+  const tariffs = createTariffs({ store, catalog, config });
+  await tariffs.load();
   const users = createUsers(store);
   const sessions = createSessions(store, config);
   const audit = createAudit(store);
   const limiter = createLimiter();
   const insc = createInscriptionService({ store, cry, catalog, config });
-  const routes = buildRoutes({ config, catalog, users, sessions, insc, audit, limiter });
+  const routes = buildRoutes({ config, catalog, users, sessions, insc, audit, limiter, tariffs });
 
   // Admin inicial des de variables d'entorn (no es modifica si ja existeix)
   if (config.adminEmail && config.adminPassword) {
@@ -166,5 +169,5 @@ export async function createApp(config, { catalog } = {}) {
   });
   server.requestTimeout = 60_000;
 
-  return { server, store, users, sessions, audit, insc, catalog };
+  return { server, store, users, sessions, audit, insc, catalog, tariffs };
 }

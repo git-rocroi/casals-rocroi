@@ -43,6 +43,7 @@ export function loadConfig(overrides = {}) {
       facebook: { id: env.FACEBOOK_APP_ID || '', secret: env.FACEBOOK_APP_SECRET || '' },
     },
     catalogFile: path.join(ROOT, 'config', 'catalog.json'),
+    tariffsDefaultFile: path.join(ROOT, 'config', 'tariffs.default.json'),
     publicDir: path.join(ROOT, 'public'),
   };
 }

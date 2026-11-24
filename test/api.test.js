@@ -68,8 +68,17 @@ before(async () => {
     STORAGE_DIR: tmp, ENCRYPTION_KEY: KEY, PORT: '0', ADMIN_EMAIL: 'admin@rocroi.test', ADMIN_PASSWORD: 'admin-password-123', COOKIE_SECURE: 'false', REGISTER_LIMIT_PER_HOUR: '1000',
   });
   const catalog = await loadCatalog(config.catalogFile, { year: 2026 });
-  for (const t of Object.values(catalog.tariffs.mati)) t.per_week = 100;
-  catalog.tariffs.tarda.per_week = 40;
+  const tar = JSON.parse(await fs.readFile(config.tariffsDefaultFile, 'utf8'));
+  const lin = (per) => [1, 2, 3, 4, 5].map((n) => per * n);
+  for (const tier of ['pre_ss', 'promo', 'pvp']) {
+    for (const g of Object.keys(tar.prices.mati)) {
+      tar.prices.mati[g][tier] = lin(100);
+      tar.prices.tot_dia[g][tier] = lin(188); // = matí + tarda + dinar: sense descompte "tot el dia"
+    }
+    tar.prices.tarda[tier] = lin(40);
+  }
+  await fs.mkdir(path.join(tmp, 'data'), { recursive: true });
+  await fs.writeFile(path.join(tmp, 'data', 'tariffs_2026.json'), JSON.stringify(tar));
   app = await createApp(config, { catalog });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${app.server.address().port}`;

@@ -202,12 +202,13 @@ export function sanitizeForm(body, cur, catalog, { isAdmin, userEmail }) {
   return next;
 }
 
-export function sanitizeAdmin(input, base) {
+export function sanitizeAdmin(input, base, catalog) {
   const out = { ...base };
   if (!input || typeof input !== 'object') return out;
   if ('control_samarretes_entregades' in input) out.control_samarretes_entregades = bool(input.control_samarretes_entregades) === true;
   if ('talla_verificada' in input) out.talla_verificada = str(input.talla_verificada, 10);
   if ('notes' in input) out.notes = str(input.notes, 4000);
+  if ('tier_override' in input) out.tier_override = catalog?.tariffs?.tiers?.some((t) => t.id === input.tier_override) ? input.tier_override : '';
   if ('dte_override' in input) {
     const v = input.dte_override;
     if (v === null || v === '') out.dte_override = null;

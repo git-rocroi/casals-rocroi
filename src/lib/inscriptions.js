@@ -134,7 +134,7 @@ export function createInscriptionService({ store, cry, catalog, config, today = 
   };
 
   function economy(rec, dec) {
-    const e = computeEconomy(rec, catalog);
+    const e = computeEconomy(rec, catalog, today());
     const pagat = round2(dec.pagaments.reduce((s, p) => s + (p.import || 0), 0));
     return { ...e, imports_pagats: pagat, pendent_de_pagament: round2(e.valor_total - pagat) };
   }
@@ -219,7 +219,7 @@ export function createInscriptionService({ store, cry, catalog, config, today = 
       id, user_id: user.id, status: 'draft', created_at: now, updated_at: now, submitted_at: null, season_year: catalog.year,
       tutor: form.tutor, consents: {}, participant: {}, logistics: {}, calendar: form.calendar,
       es_familia_monoparental: null, docs: {},
-      admin: { control_samarretes_entregades: false, talla_verificada: '', notes: '', dte_override: null },
+      admin: { control_samarretes_entregades: false, talla_verificada: '', notes: '', dte_override: null, tier_override: '' },
     };
     const dec = emptyDec();
     applyForm(rec, dec, form);
@@ -252,7 +252,7 @@ export function createInscriptionService({ store, cry, catalog, config, today = 
         }
       }
       if (isAdmin && body.admin !== undefined) {
-        const adm = sanitizeAdmin(body.admin, rec.admin);
+        const adm = sanitizeAdmin(body.admin, rec.admin, catalog);
         if (JSON.stringify(adm) !== JSON.stringify(rec.admin)) changed.push('admin');
         rec.admin = adm;
       }
@@ -543,6 +543,8 @@ export function createInscriptionService({ store, cry, catalog, config, today = 
       ['suma_tardes', ({ eco }) => eco.suma_tardes],
       ['preu_casal', ({ eco }) => eco.preu_casal],
       ['suma_dinars', ({ eco }) => eco.suma_dinars],
+      ['descompte_tot_dia', ({ eco }) => eco.descompte_tot_dia],
+      ['tarifa', ({ eco }) => eco.tarifa_label],
       ['dte_percentatge', ({ eco }) => eco.dte_percentatge],
       ['valor_total', ({ eco }) => eco.valor_total],
       ['total_pagat', ({ eco }) => eco.imports_pagats],

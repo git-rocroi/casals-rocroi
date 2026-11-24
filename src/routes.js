@@ -28,7 +28,7 @@ const safeUser = (u) => ({
 });
 
 export function buildRoutes(d) {
-  const { config, catalog, users, sessions, insc, audit, limiter } = d;
+  const { config, catalog, users, sessions, insc, audit, limiter, tariffs } = d;
   const routes = [];
   const add = (method, pattern, auth, handler, opts = {}) => {
     const names = [];
@@ -61,7 +61,8 @@ export function buildRoutes(d) {
       payment_methods: catalog.payment_methods,
       max_payments: catalog.max_payments,
       lunch: catalog.tariffs.lunch,
-      discounts: catalog.discounts,
+      discounts: catalog.tariffs.discounts,
+      tiers: catalog.tariffs.tiers,
       min_age_dni_required: catalog.min_age_dni_required,
       max_upload_bytes: config.maxUploadBytes,
       docs: Object.entries(DOCS).map(([key, v]) => ({ key, label: v.label, required: !!v.required, multiple: !!v.multiple, expires: !!v.expires })),
@@ -316,6 +317,16 @@ export function buildRoutes(d) {
     const { zip, filename, rec } = await insc.zipForInscription(ctx.params.id, actorOf(ctx));
     await act(ctx, 'admin.zip', { inscription_id: rec.id, subject_user_id: rec.user_id });
     ctx.send(200, zip, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${filename}"` });
+  });
+
+  add('GET', '/api/admin/tariffs', 'admin', async (ctx) => {
+    ctx.json(200, { tariffs: catalog.tariffs, casal_types: catalog.casal_types });
+  });
+
+  add('PUT', '/api/admin/tariffs', 'admin', async (ctx) => {
+    const t = await tariffs.update(await ctx.body(), ctx.user.id);
+    await act(ctx, 'admin.tariffs_update', { year: t.year });
+    ctx.json(200, { tariffs: t });
   });
 
   add('GET', '/api/admin/audit', 'admin', async (ctx) => {

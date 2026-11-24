@@ -1,0 +1,151 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { computeEconomy, bundlePrice, pickTier } from '../src/lib/pricing.js';
+import { mergeTariffs, shiftYears, createTariffs } from '../src/lib/tariffs.js';
+import { createStore } from '../src/lib/store.js';
+import { loadConfig } from '../src/config.js';
+
+const DEF = JSON.parse(await fs.readFile(new URL('../config/tariffs.default.json', import.meta.url), 'utf8'));
+const XLS = JSON.parse(await fs.readFile(new URL('./fixtures/tarifes_2026_xlsx.json', import.meta.url), 'utf8'));
+const weeks = Array.from({ length: 11 }, (_, i) => ({ id: `w${String(i + 1).padStart(2, '0')}`, label: `setmana ${i + 1}` }));
+const catalog = { tariffs: DEF, weeks };
+const W = (n) => weeks.slice(0, n).map((w) => w.id);
+const TYPE = { esportiu_estiu: 'MATÍ C.ESPORTIU', kids_junior: 'MATÍ C.KIDS', vela_surf: 'MATÍ C.VELA' };
+const rec = (cal, extra = {}) => ({ admin: { tier_override: '' }, es_familia_monoparental: false, docs: {}, contract: { quotes: [] }, calendar: { tipus_per_setmana: {}, ...cal }, ...extra });
+const withTier = (r, tier) => ({ ...r, admin: { ...r.admin, tier_override: tier } });
+
+test('el motor reprodueix EXACTAMENT les taules de l\'Excel 2026 (matí, tarda, casal+menjador i tot el dia)', () => {
+  let checked = 0;
+  for (const g of Object.keys(TYPE)) {
+    for (const tier of ['pre_ss', 'promo', 'pvp']) {
+      for (let n = 1; n <= 5; n++) {
+        const ws = W(n);
+        const m = computeEconomy(withTier(rec({ tipus_casal: TYPE[g], setmanes_mati: ws }), tier), catalog, '2026-01-01');
+        assert.equal(m.valor_total, XLS.mati[g][tier][n - 1], `matí ${g} ${tier} ${n}`);
+        const md = computeEconomy(withTier(rec({ tipus_casal: TYPE[g], setmanes_mati: ws, requereix_dinar: true, dinar_setmanes_completes: ws }), tier), catalog, '2026-01-01');
+        assert.equal(md.valor_total, XLS.mati_dinar[g][tier][n - 1], `casal+menjador ${g} ${tier} ${n}`);
+        const td = computeEconomy(withTier(rec({ tipus_casal: TYPE[g], setmanes_mati: ws, setmanes_tarda: ws, requereix_dinar: true, dinar_setmanes_completes: ws }), tier), catalog, '2026-01-01');
+        assert.equal(td.valor_total, XLS.tot_dia[g][tier][n - 1], `tot el dia ${g} ${tier} ${n}`);
+        assert.ok(td.descompte_tot_dia > 0);
+        checked += 3;
+      }
+    }
+  }
+  for (const tier of ['pre_ss', 'promo', 'pvp'])
+    for (let n = 1; n <= 5; n++) {
+      const t = computeEconomy(withTier(rec({ setmanes_tarda: W(n) }), tier), catalog, '2026-01-01');
+      assert.equal(t.valor_total, XLS.tarda[tier][n - 1], `tarda ${tier} ${n}`);
+      checked++;
+    }
+  assert.equal(checked, 3 * 3 * 5 * 3 + 15);
+});
+
+test('la tarifa depèn de la data: Pre SS fins l\'1 d\'abril, PROMO fins al 12 de juny, després PVP', () => {
+  const t = DEF.tiers;
+  assert.equal(pickTier(t, '2026-01-15').id, 'pre_ss');
+  assert.equal(pickTier(t, '2026-04-01').id, 'pre_ss');
+  assert.equal(pickTier(t, '2026-04-02').id, 'promo');
+  assert.equal(pickTier(t, '2026-06-12').id, 'promo');
+  assert.equal(pickTier(t, '2026-06-13').id, 'pvp');
+  const r = rec({ tipus_casal: 'MATÍ C.VELA', setmanes_mati: W(1) });
+  assert.equal(computeEconomy(r, catalog, '2026-03-01').valor_total, 157);
+  assert.equal(computeEconomy(r, catalog, '2026-05-01').valor_total, 175);
+  assert.equal(computeEconomy(r, catalog, '2026-07-01').valor_total, 194);
+  // l'override de l'admin guanya a la data
+  assert.equal(computeEconomy(withTier(r, 'pre_ss'), catalog, '2026-07-01').valor_total, 157);
+  assert.equal(computeEconomy(withTier(r, 'pre_ss'), catalog, '2026-07-01').tarifa_manual, true);
+});
+
+test('més de 5 setmanes: blocs de 5 + resta; tipus sense tarifa marca pendents', () => {
+  assert.equal(bundlePrice([10, 19, 27, 34, 40], 7), 4000 + 1900);
+  assert.equal(bundlePrice([10, 19, 27, 34, 40], 10), 8000);
+  assert.equal(bundlePrice([10, null, 27], 2), null);
+  const six = computeEconomy(withTier(rec({ tipus_casal: 'MATÍ C.ESPORTIU', setmanes_mati: W(6) }), 'pvp'), catalog, '2026-07-01');
+  assert.equal(six.valor_total, XLS.mati.esportiu_estiu.pvp[4] + XLS.mati.esportiu_estiu.pvp[0]);
+  const sc = computeEconomy(rec({ tipus_casal: 'SUMMER CAMP', setmanes_mati: W(2) }), catalog, '2026-07-01');
+  assert.equal(sc.tarifes_pendents, true);
+  assert.equal(sc.valor_total, 0);
+  const noType = computeEconomy(rec({ setmanes_mati: W(2) }), catalog, '2026-07-01');
+  assert.equal(noType.tarifes_pendents, false); // formulari incomplet, no és un error de tarifes
+});
+
+test('mix de grups i descompte "tot el dia" només a les setmanes que ho combinen tot', () => {
+  const r = withTier(rec({
+    tipus_casal: 'MATÍ C.KIDS', tipus_per_setmana: { w01: 'MATÍ C.VELA' }, setmanes_mati: ['w01', 'w02', 'w03'],
+    setmanes_tarda: ['w01', 'w02'], requereix_dinar: true, dinar_setmanes_completes: ['w01', 'w03'], dinar_dies_concrets: ['2026-07-07'],
+  }), 'pvp');
+  const e = computeEconomy(r, catalog, '2026-07-01');
+  const P = DEF.prices;
+  const mati = P.mati.vela_surf.pvp[0] + P.mati.kids_junior.pvp[1];
+  assert.equal(e.suma_matins, mati);
+  assert.equal(e.suma_tardes, P.tarda.pvp[1]);
+  assert.equal(e.suma_dinars, 2 * 48 + 11);
+  // només w01 té matí + tarda + dinar de setmana completa (grup vela_surf)
+  const disc = P.mati.vela_surf.pvp[0] + P.tarda.pvp[0] + 48 - P.tot_dia.vela_surf.pvp[0];
+  assert.equal(e.descompte_tot_dia, disc);
+  assert.equal(e.valor_total, e.suma_matins + e.suma_tardes + e.suma_dinars - disc);
+});
+
+test('descompte monoparental sobre el total brut; un pressupost acceptat congela la part bruta', () => {
+  const base = rec({ tipus_casal: 'MATÍ C.VELA', setmanes_mati: W(2), requereix_dinar: true, dinar_setmanes_completes: W(2) });
+  const mono = { ...base, es_familia_monoparental: true, docs: { monoparental: { status: 'validat' } } };
+  const e0 = computeEconomy(withTier(base, 'pvp'), catalog, '2026-07-01');
+  const e1 = computeEconomy(withTier(mono, 'pvp'), catalog, '2026-07-01');
+  assert.equal(e1.dte_percentatge, 10);
+  assert.equal(e1.valor_total, Math.round(e0.valor_total * 0.9 * 100) / 100);
+  // congelació: es canvien les tarifes però el pressupost acceptat manté els imports
+  const accepted = { ...base, contract: { locked_tier: 'promo', quotes: [{ status: 'acceptat', gross: computeEconomy(withTier(base, 'promo'), catalog, '2026-05-01') }] } };
+  const dearer = structuredClone(DEF);
+  dearer.prices.mati.vela_surf.promo = dearer.prices.mati.vela_surf.promo.map((x) => x + 50);
+  const c2 = { tariffs: dearer, weeks };
+  const frozen = computeEconomy(accepted, c2, '2026-12-01');
+  assert.equal(frozen.suma_matins, XLS.mati.vela_surf.promo[1]);
+  assert.equal(frozen.congelat, true);
+  assert.equal(frozen.tarifa, 'promo');
+  // sense acceptar, en canvi, sí que es recalcula
+  assert.notEqual(computeEconomy(withTier(base, 'promo'), c2, '2026-12-01').suma_matins, XLS.mati.vela_surf.promo[1]);
+});
+
+test('editor de tarifes: validació, fusió i inicialització de temporades noves', async () => {
+  // validació
+  assert.ok(mergeTariffs(DEF, { prices: { tarda: { pvp: [1, 2, 3] } } }).errors.length, 'mida incorrecta');
+  assert.ok(mergeTariffs(DEF, { lunch: { per_week: -1 } }).errors.length);
+  assert.ok(mergeTariffs(DEF, { lunch: { per_day: 'abc' } }).errors.length);
+  assert.ok(mergeTariffs(DEF, { tiers: [{ id: 'pre_ss', until: '2026-07-01' }, { id: 'promo', until: '2026-06-01' }] }).errors.length, 'ordre de dates');
+  assert.ok(mergeTariffs(DEF, { tiers: [{ id: 'pre_ss', until: '01/04/2026' }] }).errors.length);
+  assert.ok(mergeTariffs(DEF, { discounts: { monoparental_percent: 120 } }).errors.length);
+  // fusió correcta, amb coma decimal, i camps desconeguts ignorats
+  const ok = mergeTariffs(DEF, { lunch: { per_week: '50,5' }, groups: { hack: 1 }, prices: { tarda: { pvp: [1, 2, 3, 4, ''] } } });
+  assert.deepEqual(ok.errors, []);
+  assert.equal(ok.next.lunch.per_week, 50.5);
+  assert.deepEqual(ok.next.prices.tarda.pvp, [1, 2, 3, 4, null]);
+  assert.equal(ok.next.groups.hack, undefined);
+  assert.equal(DEF.lunch.per_week, 48, 'no muta l\'original');
+
+  // temporada nova: surt de les tarifes de l'any anterior amb les dates mogudes
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tar-'));
+  try {
+    const store = await createStore(tmp);
+    const config = loadConfig({ STORAGE_DIR: tmp });
+    const cat26 = { year: 2026 };
+    const t26 = createTariffs({ store, catalog: cat26, config });
+    await t26.load();
+    assert.equal(cat26.tariffs.tiers[0].until, '2026-04-01');
+    assert.match(cat26.tariffs._meta.seeded_from, /defecte/);
+    await t26.update({ lunch: { per_week: 55 } }, 'admin-1');
+    const cat27 = { year: 2027 };
+    const t27 = createTariffs({ store, catalog: cat27, config });
+    await t27.load();
+    assert.equal(cat27.tariffs.year, 2027);
+    assert.equal(cat27.tariffs.tiers[0].until, '2027-04-01');
+    assert.equal(cat27.tariffs.tiers[1].until, '2027-06-12');
+    assert.equal(cat27.tariffs.lunch.per_week, 55, 'hereta els preus editats de l\'any anterior');
+    assert.match(cat27.tariffs._meta.seeded_from, /2026/);
+    assert.equal(shiftYears(DEF, 2030).tiers[1].until, '2030-06-12');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});

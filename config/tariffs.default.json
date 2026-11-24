@@ -1,0 +1,216 @@
+{
+  "_nota": "Tarifes per defecte (extretes de Tarifes_de_preus_Casals_2026.xlsx). Només serveixen per inicialitzar una temporada nova; després s'editen des del panell d'admin (Tarifes) i es desen a storage/data/tariffs_{any}.json.",
+  "year": 2026,
+  "tiers": [
+    {
+      "id": "pre_ss",
+      "label": "Pre SS",
+      "until": "2026-04-01"
+    },
+    {
+      "id": "promo",
+      "label": "PROMO",
+      "until": "2026-06-12"
+    },
+    {
+      "id": "pvp",
+      "label": "PVP",
+      "until": null
+    }
+  ],
+  "groups": {
+    "esportiu_estiu": {
+      "label": "Casal Esportiu i Estiu (9h a 13h)"
+    },
+    "kids_junior": {
+      "label": "Casal Kids i Junior (9h a 13h)"
+    },
+    "vela_surf": {
+      "label": "Campus Vela / Surf / SUP (10h a 14h)"
+    }
+  },
+  "type_group": {
+    "MATÍ C.ESTIU": "esportiu_estiu",
+    "MATÍ C.ESPORTIU": "esportiu_estiu",
+    "MATÍ C.KIDS": "kids_junior",
+    "MATÍ C.JUNIOR": "kids_junior",
+    "MATÍ C.VELA": "vela_surf",
+    "MATÍ C.SURF": "vela_surf",
+    "SUMMER CAMP": null
+  },
+  "prices": {
+    "mati": {
+      "esportiu_estiu": {
+        "pre_ss": [
+          104,
+          203,
+          295,
+          386,
+          469
+        ],
+        "promo": [
+          115,
+          226,
+          328,
+          429,
+          521
+        ],
+        "pvp": [
+          128,
+          251,
+          365,
+          476,
+          579
+        ]
+      },
+      "kids_junior": {
+        "pre_ss": [
+          109,
+          213,
+          309,
+          404,
+          491
+        ],
+        "promo": [
+          121,
+          236,
+          344,
+          449,
+          546
+        ],
+        "pvp": [
+          134,
+          263,
+          382,
+          498,
+          606
+        ]
+      },
+      "vela_surf": {
+        "pre_ss": [
+          157,
+          308,
+          448,
+          585,
+          711
+        ],
+        "promo": [
+          175,
+          342,
+          498,
+          650,
+          790
+        ],
+        "pvp": [
+          194,
+          380,
+          553,
+          722,
+          878
+        ]
+      }
+    },
+    "tarda": {
+      "pre_ss": [
+        72,
+        144,
+        208,
+        273,
+        330
+      ],
+      "promo": [
+        80,
+        160,
+        231,
+        303,
+        366
+      ],
+      "pvp": [
+        89,
+        178,
+        257,
+        337,
+        407
+      ]
+    },
+    "tot_dia": {
+      "esportiu_estiu": {
+        "pre_ss": [
+          206,
+          409,
+          597,
+          785,
+          959
+        ],
+        "promo": [
+          224,
+          443,
+          648,
+          851,
+          1039
+        ],
+        "pvp": [
+          243,
+          482,
+          704,
+          924,
+          1128
+        ]
+      },
+      "kids_junior": {
+        "pre_ss": [
+          211,
+          417,
+          610,
+          801,
+          979
+        ],
+        "promo": [
+          229,
+          453,
+          662,
+          869,
+          1061
+        ],
+        "pvp": [
+          249,
+          493,
+          719,
+          944,
+          1152
+        ]
+      },
+      "vela_surf": {
+        "pre_ss": [
+          254,
+          503,
+          734,
+          964,
+          1177
+        ],
+        "promo": [
+          277,
+          548,
+          800,
+          1050,
+          1281
+        ],
+        "pvp": [
+          303,
+          598,
+          873,
+          1145,
+          1396
+        ]
+      }
+    }
+  },
+  "lunch": {
+    "per_week": 48,
+    "per_day": 11
+  },
+  "discounts": {
+    "monoparental_percent": 10,
+    "applies_to": "total"
+  }
+}

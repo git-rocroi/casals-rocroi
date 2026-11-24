@@ -1,5 +1,5 @@
 {
-  "_nota": "Font de veritat de tipus de casal i tarifes. Els valors null a 'tariffs' estan PENDENTS de confirmar amb l'organització: mentre siguin null, els imports de matí/tarda compten 0 i l'API marca tarifes_pendents=true. Les setmanes NO es llisten aquí: es generen soles cada any a partir de 'season'.",
+  "_nota": "Font de veritat de tipus de casal, talles i mètodes de pagament. Les setmanes es generen soles (vegeu 'season') i les TARIFES ja no són aquí: es creen a partir de config/tariffs.default.json i s'editen des del panell d'admin.",
   "season": {
     "_nota": "Primera setmana = la setmana (dl-dv) que conté start_anchor; última = la que conté end_anchor (si l'ancoratge cau en cap de setmana, compta la setmana següent). Format MM-DD. L'any és automàtic (l'en curs fins que acaba el casal; després, el següent) o es força amb SEASON_YEAR a .env.",
     "start_anchor": "06-22",
@@ -14,25 +14,24 @@
     "MATÍ C.SURF",
     "SUMMER CAMP"
   ],
-  "shirt_sizes": ["4", "6", "8", "10", "12", "S", "M", "L", "XL"],
-  "payment_methods": ["Transferència", "Targeta/TPV", "Efectiu", "Bizum", "Altres"],
+  "shirt_sizes": [
+    "4",
+    "6",
+    "8",
+    "10",
+    "12",
+    "S",
+    "M",
+    "L",
+    "XL"
+  ],
+  "payment_methods": [
+    "Transferència",
+    "Targeta/TPV",
+    "Efectiu",
+    "Bizum",
+    "Altres"
+  ],
   "max_payments": 11,
-  "tariffs": {
-    "mati": {
-      "MATÍ C.ESTIU": { "per_week": null },
-      "MATÍ C.ESPORTIU": { "per_week": null },
-      "MATÍ C.KIDS": { "per_week": null },
-      "MATÍ C.JUNIOR": { "per_week": null },
-      "MATÍ C.VELA": { "per_week": null },
-      "MATÍ C.SURF": { "per_week": null },
-      "SUMMER CAMP": { "per_week": null }
-    },
-    "tarda": { "per_week": null },
-    "lunch": { "per_week": 48, "per_day": 11 }
-  },
-  "discounts": {
-    "monoparental_percent": 10,
-    "applies_to": "total"
-  },
   "min_age_dni_required": 14
 }

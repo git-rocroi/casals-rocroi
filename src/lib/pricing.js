@@ -1,68 +1,176 @@
 const cents = (n) => Math.round(Number(n) * 100);
 export const round2 = (n) => Math.round(n * 100) / 100;
+const eur = (c) => c / 100;
+
+export const acceptedQuote = (rec) => rec.contract?.quotes?.find((q) => q.status === 'acceptat') ?? null;
 
 /**
- * Càlcul econòmic (Bloc F). Treballa en cèntims enters per evitar errors de coma flotant.
- *  suma_dinars = setmanes*48 + dies*11
- *  preu_casal  = suma_matins + suma_tardes
- *  descompte   = dte% sobre (preu_casal [+ dinars], segons catalog.discounts.applies_to)
- *  valor_total = preu_casal + suma_dinars - descompte
- * El dte% és: l'override de l'admin si n'hi ha; si no, 10% si és família monoparental
- * i l'admin ha validat el document acreditatiu; si no, 0.
+ * Preu (en cèntims) de n setmanes a partir d'una llista de preus per a 1..m setmanes (arr[0] = 1 setmana).
+ * Per a n > m s'encadenen blocs de m setmanes i la resta (p. ex. 7 setmanes amb m=5: preu(5) + preu(2)).
+ * Retorna null si falta algun preu (tarifa no configurada).
  */
-export function computeEconomy(rec, catalog) {
-  const t = catalog.tariffs;
-  const cal = rec.calendar ?? {};
+export function bundlePrice(arr, n) {
+  if (n <= 0) return 0;
+  if (!Array.isArray(arr) || !arr.length) return null;
+  const m = arr.length;
+  let rem = n;
+  let total = 0;
+  while (rem > 0) {
+    const k = Math.min(rem, m);
+    const p = arr[k - 1];
+    if (p === null || p === undefined || p === '') return null;
+    total += cents(p);
+    rem -= k;
+  }
+  return total;
+}
+
+/** Tarifa vigent en una data: la primera la data límit (inclosa) de la qual no s'ha superat; l'última no en té. */
+export function pickTier(tiers, dateISO) {
+  for (const t of tiers) if (t.until && dateISO <= t.until) return t;
+  return tiers[tiers.length - 1];
+}
+
+/**
+ * Part "bruta" del preu, que depèn només de les tarifes, del calendari i de la tarifa aplicada
+ * (és el que es congela quan la família accepta el pressupost).
+ */
+export function computeGross(cal, T, tierId, weeks = []) {
+  const wlabel = (id) => weeks.find((w) => w.id === id)?.label ?? id;
+  const list = (ids) => ids.map(wlabel).join('; ');
   let pendents = false;
-
-  const priceMati = (week) => {
-    const type = cal.tipus_per_setmana?.[week] || cal.tipus_casal;
-    const tar = t.mati?.[type];
-    return tar?.overrides?.[week] ?? tar?.per_week;
+  const lines = [];
+  const price = (arr, n) => {
+    const p = bundlePrice(arr, n);
+    if (p === null) {
+      pendents = true;
+      return 0;
+    }
+    return p;
   };
-  let mati = 0;
+
+  // matí, agrupat per grup de tarifa (diversos tipus de casal comparteixen preu)
+  const typeOf = (w) => cal.tipus_per_setmana?.[w] || cal.tipus_casal || '';
+  const byGroup = {};
   for (const w of cal.setmanes_mati ?? []) {
-    const p = priceMati(w);
-    if (p == null) pendents = true;
-    else mati += cents(p);
+    const type = typeOf(w);
+    if (!type) continue; // formulari incomplet: encara no s'ha triat el tipus
+    const g = Object.hasOwn(T.type_group, type) ? T.type_group[type] : null;
+    if (!g) {
+      pendents = true; // tipus de casal sense tarifa (p. ex. SUMMER CAMP)
+      continue;
+    }
+    (byGroup[g] ??= []).push(w);
   }
-  let tarda = 0;
-  for (const w of cal.setmanes_tarda ?? []) {
-    const p = t.tarda?.overrides?.[w] ?? t.tarda?.per_week;
-    if (p == null) pendents = true;
-    else tarda += cents(p);
-  }
-  let dinars = 0;
-  if (cal.requereix_dinar === true) {
-    dinars =
-      (cal.dinar_setmanes_completes?.length ?? 0) * cents(t.lunch.per_week) +
-      (cal.dinar_dies_concrets?.length ?? 0) * cents(t.lunch.per_day);
+  let mati = 0;
+  for (const [g, ws] of Object.entries(byGroup)) {
+    const amount = price(T.prices.mati[g]?.[tierId], ws.length);
+    mati += amount;
+    const types = [...new Set(ws.map(typeOf))];
+    lines.push({ key: 'mati', concept: `Matí — ${types.join(' / ')} (${ws.length} setm.)`, detail: list(ws), amount: eur(amount) });
   }
 
-  const preuCasal = mati + tarda;
-  const override = rec.admin?.dte_override;
-  let pct = 0;
-  let dteOrigen = 'cap';
-  if (override !== null && override !== undefined) {
-    pct = override;
-    dteOrigen = 'admin';
-  } else if (rec.es_familia_monoparental === true && rec.docs?.monoparental?.status === 'validat') {
-    pct = catalog.discounts.monoparental_percent;
-    dteOrigen = 'monoparental';
+  const tardaWeeks = cal.setmanes_tarda ?? [];
+  const tarda = price(T.prices.tarda[tierId], tardaWeeks.length);
+  if (tardaWeeks.length) lines.push({ key: 'tarda', concept: `Tardes 14h a 17h (${tardaWeeks.length} setm.)`, detail: list(tardaWeeks), amount: eur(tarda) });
+
+  let dinars = 0;
+  const lunchWeeks = cal.requereix_dinar === true ? cal.dinar_setmanes_completes ?? [] : [];
+  const lunchDays = cal.requereix_dinar === true ? cal.dinar_dies_concrets ?? [] : [];
+  if (lunchWeeks.length) {
+    const a = lunchWeeks.length * cents(T.lunch.per_week);
+    dinars += a;
+    lines.push({ key: 'dinar_setmanes', concept: `Servei de dinar — setmanes completes (${lunchWeeks.length} x ${T.lunch.per_week} EUR)`, detail: list(lunchWeeks), amount: eur(a) });
   }
-  const base = catalog.discounts.applies_to === 'casal' ? preuCasal : preuCasal + dinars;
-  const descompte = Math.round((base * pct) / 100);
-  const total = preuCasal + dinars - descompte;
+  if (lunchDays.length) {
+    const a = lunchDays.length * cents(T.lunch.per_day);
+    dinars += a;
+    lines.push({ key: 'dinar_dies', concept: `Servei de dinar — dies solts (${lunchDays.length} x ${T.lunch.per_day} EUR)`, detail: lunchDays.map((d) => d.split('-').reverse().join('/')).join(', '), amount: eur(a) });
+  }
+
+  // descompte "casal tot el dia + dinar": setmanes amb matí + tarda + dinar de setmana completa
+  let combo = 0;
+  if (lunchWeeks.length) {
+    const tardaSet = new Set(tardaWeeks);
+    const lunchSet = new Set(lunchWeeks);
+    for (const [g, ws] of Object.entries(byGroup)) {
+      const k = ws.filter((w) => tardaSet.has(w) && lunchSet.has(w)).length;
+      if (!k) continue;
+      const allDay = bundlePrice(T.prices.tot_dia[g]?.[tierId], k);
+      const m = bundlePrice(T.prices.mati[g]?.[tierId], k);
+      const t = bundlePrice(T.prices.tarda[tierId], k);
+      if (allDay === null || m === null || t === null) {
+        pendents = true;
+        continue;
+      }
+      combo += Math.max(0, m + t + k * cents(T.lunch.per_week) - allDay);
+    }
+    if (combo) lines.push({ key: 'combo', concept: 'Descompte casal tot el dia + dinar', detail: '', amount: -eur(combo) });
+  }
 
   return {
-    suma_matins: mati / 100,
-    suma_tardes: tarda / 100,
-    preu_casal: preuCasal / 100,
-    suma_dinars: dinars / 100,
+    suma_matins: eur(mati),
+    suma_tardes: eur(tarda),
+    suma_dinars: eur(dinars),
+    descompte_tot_dia: eur(combo),
+    tarifes_pendents: pendents,
+    lines,
+  };
+}
+
+/**
+ * Càlcul econòmic complet (Bloc F). Treballa en cèntims.
+ *  preu_casal  = suma_matins + suma_tardes
+ *  total_brut  = preu_casal + suma_dinars - descompte_tot_dia
+ *  descompte   = dte% (override admin; si no, monoparental validat) sobre el total brut (o sobre el casal, segons discounts.applies_to)
+ *  valor_total = total_brut - descompte
+ * La tarifa és: l'override de l'admin; si no, la fixada en acceptar el pressupost; si no, la vigent a `refDate`.
+ * Un pressupost acceptat congela la part bruta (si es canvien les tarifes després, no varia).
+ */
+export function computeEconomy(rec, catalog, refDate) {
+  const T = catalog.tariffs;
+  const override = T.tiers.find((t) => t.id === rec.admin?.tier_override);
+  const accepted = acceptedQuote(rec);
+  const locked = T.tiers.find((t) => t.id === rec.contract?.locked_tier);
+  const tier = override ?? locked ?? pickTier(T.tiers, refDate);
+  const frozen = accepted?.gross && !override;
+  const g = frozen ? accepted.gross : computeGross(rec.calendar ?? {}, T, tier.id, catalog.weeks);
+
+  const preuCasal = cents(g.suma_matins) + cents(g.suma_tardes);
+  const dinars = cents(g.suma_dinars);
+  const combo = cents(g.descompte_tot_dia);
+  const totalBrut = preuCasal + dinars - combo;
+
+  const dteOverride = rec.admin?.dte_override;
+  let pct = 0;
+  let dteOrigen = 'cap';
+  if (dteOverride !== null && dteOverride !== undefined) {
+    pct = dteOverride;
+    dteOrigen = 'admin';
+  } else if (rec.es_familia_monoparental === true && rec.docs?.monoparental?.status === 'validat') {
+    pct = T.discounts.monoparental_percent;
+    dteOrigen = 'monoparental';
+  }
+  const base = T.discounts.applies_to === 'casal' ? preuCasal - combo : totalBrut;
+  const descompte = Math.round((base * pct) / 100);
+
+  return {
+    suma_matins: g.suma_matins,
+    suma_tardes: g.suma_tardes,
+    preu_casal: eur(preuCasal),
+    suma_dinars: g.suma_dinars,
+    descompte_tot_dia: g.descompte_tot_dia,
+    total_brut: eur(totalBrut),
     dte_percentatge: pct,
     dte_origen: dteOrigen,
-    descompte: descompte / 100,
-    valor_total: total / 100,
-    tarifes_pendents: pendents,
+    descompte: eur(descompte),
+    valor_total: eur(totalBrut - descompte),
+    tarifa: tier.id,
+    tarifa_label: tier.label,
+    tarifa_until: tier.until,
+    tarifa_manual: !!override,
+    congelat: !!frozen,
+    tarifes_pendents: !!g.tarifes_pendents,
+    lines: g.lines ?? [],
   };
 }
