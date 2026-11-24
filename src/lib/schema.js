@@ -284,14 +284,17 @@ export function validateSubmit(form, catalog, consents, today = new Date().toISO
       e['logistics.adults_autoritzats'] = 'Cada adult necessita nom complet, DNI i relació';
   }
 
+  need('es_familia_monoparental', form.es_familia_monoparental !== null, 'Cal respondre Sí o No');
+  return e;
+}
+
+/** Validació de la selecció de setmanes/dinar (es fa en generar el pressupost, no en enviar les dades). */
+export function validateCalendar(c) {
+  const e = {};
   if (!c.setmanes_mati.length && !c.setmanes_tarda.length) e['calendar.setmanes_mati'] = 'Cal escollir almenys una setmana de matí o de tarda';
-  if (c.setmanes_mati.length) {
-    const missing = c.setmanes_mati.some((w) => !(c.tipus_per_setmana[w] || c.tipus_casal));
-    if (missing) e['calendar.tipus_casal'] = 'Cal escollir el tipus de casal';
-  }
-  need('calendar.requereix_dinar', c.requereix_dinar !== null, 'Cal respondre Sí o No');
+  if (c.setmanes_mati.length && c.setmanes_mati.some((w) => !(c.tipus_per_setmana[w] || c.tipus_casal))) e['calendar.tipus_casal'] = 'Cal escollir el tipus de casal';
+  if (c.requereix_dinar === null) e['calendar.requereix_dinar'] = 'Cal respondre Sí o No';
   if (c.requereix_dinar === true && !c.dinar_setmanes_completes.length && !c.dinar_dies_concrets.length)
     e['calendar.dinar_setmanes_completes'] = 'Escull setmanes o dies de dinar';
-  need('es_familia_monoparental', form.es_familia_monoparental !== null, 'Cal respondre Sí o No');
   return e;
 }

@@ -5,7 +5,9 @@ const $app = document.getElementById('app');
 
 const PROVINCES = ['Àlaba', 'Albacete', 'Alacant', 'Almeria', 'Àvila', 'Badajoz', 'Illes Balears', 'Barcelona', 'Burgos', 'Càceres', 'Cadis', 'Castelló', 'Ciudad Real', 'Còrdova', 'A Corunya', 'Conca', 'Girona', 'Granada', 'Guadalajara', 'Guipúscoa', 'Huelva', 'Osca', 'Jaén', 'La Rioja', 'Las Palmas', 'Lleó', 'Lleida', 'Lugo', 'Madrid', 'Màlaga', 'Múrcia', 'Navarra', 'Ourense', 'Astúries', 'Palència', 'Pontevedra', 'Salamanca', 'Santa Cruz de Tenerife', 'Cantàbria', 'Segòvia', 'Sevilla', 'Sòria', 'Tarragona', 'Terol', 'Toledo', 'València', 'Valladolid', 'Biscaia', 'Zamora', 'Saragossa', 'Ceuta', 'Melilla', 'Fora d\'Espanya'];
 const HOW_KNOWN = ['Web de RocRoi', 'Xarxes socials', 'Amics o família', 'Escola', 'Ja hi havíem participat', 'Altres'];
-const STEPS = ['Tutor/a', 'Participant', 'Logística', 'Casals i dinar', 'Documents', 'Resum i enviament'];
+const STEPS = ['Tutor/a', 'Participant', 'Logística', 'Documents', 'Resum i enviament', 'Contractació'];
+const CONTRACT_LABEL = { sense_pressupost: ['Sense pressupost', 'grey'], pressupost_emes: ['Pressupost emès', 'warn'], pendent_pagament: ['Pendent de pagament', 'warn'], pagat: ['Pagat · pendent d\'alta', 'ok'], rebut_emes: ['Alta confirmada · rebut emès', 'ok'] };
+const contractChip = (s) => chip(...(CONTRACT_LABEL[s] ?? [s, 'grey']));
 const STATUS_LABEL = { pendent: 'Pendent', pujat: 'Pujat', validat: 'Validat', caducat: 'Caducat' };
 const STATUS_CLASS = { pendent: 'grey', pujat: 'warn', validat: 'ok', caducat: 'bad' };
 const DOC_SHORT = { identitat_infant: 'DNI/identitat', cat_salut: 'CatSalut', monoparental: 'Monoparental' };
@@ -84,7 +86,7 @@ const go = (hash) => {
 // ---------------------------------------------------------------- disseny general
 function layout(content, { wide = false } = {}) {
   const u = state.user;
-  const links = !u ? [] : u.role === 'admin' ? [['#/admin', 'Inscripcions'], ['#/admin/audit', 'Auditoria']] : [['#/', 'Les meves inscripcions'], ['#/account', 'El meu compte']];
+  const links = !u ? [] : u.role === 'admin' ? [['#/admin', 'Inscripcions'], ['#/admin/tarifes', 'Tarifes i configuració'], ['#/admin/audit', 'Auditoria']] : [['#/', 'Les meves inscripcions'], ['#/account', 'El meu compte']];
   const hash = location.hash || '#/';
   return h('div', {},
     h('header', { class: 'top' },
@@ -207,7 +209,7 @@ function makeCtx(rec, { isAdmin = false } = {}) {
     return body;
   };
   ctx.applyServer = (srv, sentVersion) => {
-    for (const k of ['economy', 'docs', 'doc_status', 'required_docs', 'docs_completa', 'docs_caducats', 'pagaments', 'admin', 'status', 'consents', 'updated_at', 'submitted_at'])
+    for (const k of ['economy', 'docs', 'doc_status', 'required_docs', 'docs_completa', 'docs_caducats', 'pagaments', 'admin', 'status', 'contract', 'consents', 'updated_at', 'submitted_at'])
       ctx.rec[k] = srv[k];
     // només se sobreescriu el formulari local si no hi ha canvis pendents d'enviar
     const safe = sentVersion === undefined ? !ctx.dirty && !ctx.inflight : sentVersion === ctx.version;
@@ -262,10 +264,12 @@ function econContent(e) {
   const row = (l, v, cls = '') => [h('div', { class: cls }, l), h('div', { class: `num ${cls}` }, fmtEur(v))];
   return [
     h('div', { class: 'econ' },
-      row('Matins', e.suma_matins), row('Tardes', e.suma_tardes), row('Preu del casal', e.preu_casal), row('Dinars', e.suma_dinars),
+      row('Matins', e.suma_matins), row('Tardes', e.suma_tardes), row('Dinars', e.suma_dinars),
+      e.descompte_tot_dia ? row('Descompte «tot el dia»', -e.descompte_tot_dia) : null,
       e.dte_percentatge ? row(`Descompte (${e.dte_percentatge}%)`, -e.descompte) : null,
       row('Total', e.valor_total, 'total'), row('Pagat', e.imports_pagats), row('Pendent de pagament', e.pendent_de_pagament, 'pend')),
-    e.tarifes_pendents ? h('div', { class: 'note' }, 'Les tarifes de matí/tarda encara no estan configurades: l\'import mostrat no inclou aquests conceptes.') : null,
+    e.tarifa_label ? h('div', { class: 'muted small' }, `Tarifa aplicada: ${e.tarifa_label}`, e.congelat ? ' (fixada en acceptar el pressupost)' : e.tarifa_until ? ` (fins al ${fmtDate(e.tarifa_until)})` : '', e.tarifa_manual ? ' · assignada per l\'organització' : '') : null,
+    e.tarifes_pendents ? h('div', { class: 'note' }, 'Hi ha setmanes o tipus de casal sense tarifa configurada (p. ex. Summer Camp): l\'import mostrat no els inclou. L\'organització els haurà de confirmar.') : null,
   ];
 }
 function econBox(ctx) {
@@ -506,9 +510,9 @@ async function dashboardView() {
         h('div', { class: 'muted small' }, `${new Set([...i.calendar.setmanes_mati, ...i.calendar.setmanes_tarda]).size} setmanes de casal · Total ${fmtEur(e.valor_total)} · Pagat ${fmtEur(e.imports_pagats)} · `, h('strong', {}, `Pendent ${fmtEur(e.pendent_de_pagament)}`)),
         h('div', {},
           expired ? chip(`⚠ ${i.docs_caducats.map((k) => DOC_SHORT[k] ?? k).join(', ')}: caducat`, 'bad') : null, ' ',
-          missing ? chip(`${missing} document${missing > 1 ? 's' : ''} pendent${missing > 1 ? 's' : ''}`, 'warn') : expired ? null : chip('Documentació completa', 'ok'))),
+          missing ? chip(`${missing} document${missing > 1 ? 's' : ''} pendent${missing > 1 ? 's' : ''}`, 'warn') : expired ? null : chip('Documentació completa', 'ok'), ' ', contractChip(i.contract.status))),
       h('div', { class: 'row tight' },
-        h('a', { class: 'btn', href: `#/i/${i.id}` }, i.status === 'submitted' ? 'Veure / editar' : 'Continua'),
+        h('a', { class: 'btn', href: `#/i/${i.id}${i.contract.unlocked && i.contract.status !== 'rebut_emes' ? '?s=6' : ''}` }, i.status === 'submitted' ? (i.contract.unlocked ? 'Contractar / veure' : 'Veure / editar') : 'Continua'),
         h('button', { class: 'danger small', onclick: async () => {
           if (!confirm(`Eliminar la inscripció de ${name}? Aquesta acció no es pot desfer.`)) return;
           try { await api('DELETE', `/api/inscriptions/${i.id}`); render(); } catch (err) { toast(err.message, true); }
@@ -520,7 +524,7 @@ async function dashboardView() {
 }
 
 // ---------------------------------------------------------------- vista tutor: wizard
-const stepOfError = (p) => (p.startsWith('tutor.') ? 0 : p.startsWith('participant.') ? 1 : p.startsWith('logistics.') ? 2 : p.startsWith('calendar.') ? 3 : p === 'es_familia_monoparental' ? 4 : 5);
+const stepOfError = (p) => (p.startsWith('tutor.') ? 0 : p.startsWith('participant.') ? 1 : p.startsWith('logistics.') ? 2 : p === 'es_familia_monoparental' ? 3 : p.startsWith('calendar.') ? 5 : 4);
 
 async function wizardView(id, step) {
   const { inscription } = await api('GET', `/api/inscriptions/${id}`);
@@ -531,7 +535,7 @@ async function wizardView(id, step) {
   const draw = () => {
     const errSteps = new Set(Object.keys(ctx.errors).map(stepOfError));
     stepsBar.replaceChildren(...STEPS.map((s, i) => h('button', { type: 'button', class: (i === cur ? 'active ' : '') + (errSteps.has(i) ? 'has-err' : ''), onclick: async () => { await ctx.flush(); cur = i; history.replaceState(null, '', `#/i/${id}?s=${i + 1}`); draw(); window.scrollTo(0, 0); } }, `${i + 1}. ${s}`)));
-    const fns = [stepTutor, stepParticipant, stepLogistics, stepCalendar, stepDocs, stepReview];
+    const fns = [stepTutor, stepParticipant, stepLogistics, stepDocs, stepReview, stepContract];
     ctx.ecoBoxes = [];
     body.replaceChildren(
       h('div', { class: 'card' }, h('h2', {}, `${cur + 1}. ${STEPS[cur]}`), fns[cur](ctx)),
@@ -549,9 +553,8 @@ async function wizardView(id, step) {
     return h('div', {},
       r.status === 'submitted' ? h('div', { class: 'note info' }, 'Aquesta inscripció ja està enviada. Pots seguir editant-la i pujant documents.') : null,
       errs.length ? h('div', { class: 'note bad' }, h('strong', {}, 'Cal corregir:'), h('ul', {}, errs.map(([p, m]) => h('li', {}, m, ' ', h('button', { class: 'link', type: 'button', onclick: () => { cur = stepOfError(p); draw(); } }, '(anar-hi)'))))) : null,
-      h('h3', {}, 'Resum econòmic'), econBox(c),
       h('h3', {}, 'Documentació'),
-      r.docs_caducats?.length ? h('div', { class: 'note bad' }, '⚠ Document caducat: ', r.docs_caducats.map((k) => DOC_SHORT[k] ?? k).join(', '), '. Torna al pas 5 per pujar-ne un de vigent.') : null,
+      r.docs_caducats?.length ? h('div', { class: 'note bad' }, '⚠ Document caducat: ', r.docs_caducats.map((k) => DOC_SHORT[k] ?? k).join(', '), '. Torna al pas 4 per pujar-ne un de vigent.') : null,
       missingDocs.length ? h('div', { class: 'note' }, 'Pendent de pujar: ', missingDocs.map((k) => state.catalog.docs.find((d) => d.key === k).label).join('; '), '. Pots enviar la inscripció i pujar-los després.') : chip('Documentació obligatòria completa', 'ok'),
       h('h3', {}, 'Consentiments'),
       fCheck(c, 'accepta_privacitat', ['Sí, accepto la ', h('a', { href: 'https://rocroi.com/ca/politica-privacitat.html', target: '_blank', rel: 'noopener' }, 'Política de Privacitat'), ' i ', h('a', { href: 'https://rocroi.com/ca/cookies.html', target: '_blank', rel: 'noopener' }, 'cookies'), ' de rocroi.com'], { req: true }),
@@ -559,14 +562,75 @@ async function wizardView(id, step) {
       fCheck(c, 'accepta_newsletter', 'Accepto subscriure\'m a notícies dels Casals i ofertes de RocRoi Vilanova al meu correu electrònic (opcional).'),
       h('div', { class: 'row tight' }, h('button', { class: 'accent', type: 'button', onclick: submit }, r.status === 'submitted' ? 'Desa i torna a validar' : 'Envia la inscripció')));
   }
+  function stepContract(c) {
+    const k = c.rec.contract;
+    const acc = k.quotes.find((q) => q.id === k.accepted_quote_id);
+    const open = [...k.quotes].reverse().find((q) => q.status === 'emes');
+    const pdf = (q) => h('a', { class: 'btn secondary small', href: `/api/inscriptions/${c.rec.id}/quotes/${q.id}/pdf` }, `Descarrega ${q.number} (PDF)`);
+    const act = async (fn) => { try { await c.flush(); await fn(); } catch (e) { if (e.details?.errors) c.errors = e.details.errors; toast(e.message, true); c.rerender(); } };
+    const lineTable = (q) => h('table', { class: 'grid' }, h('tbody', {},
+      q.economy.lines.map((l) => h('tr', {}, h('td', {}, h('strong', {}, l.concept), l.detail ? h('div', { class: 'small muted' }, l.detail) : null), h('td', { class: 'num' }, fmtEur(l.amount)))),
+      q.economy.descompte > 0 ? h('tr', {}, h('td', {}, `Descompte ${q.economy.dte_percentatge}%`), h('td', { class: 'num' }, fmtEur(-q.economy.descompte))) : null,
+      h('tr', {}, h('td', {}, h('strong', {}, 'TOTAL')), h('td', { class: 'num' }, h('strong', {}, fmtEur(q.economy.valor_total))))));
+
+    if (!k.unlocked)
+      return h('div', {}, h('p', {}, 'Per poder contractar els serveis cal haver completat:'),
+        h('ul', { class: 'checklist' },
+          h('li', {}, k.requirements.info_enviada ? '✅' : '⬜', ' Dades de la inscripció enviades ', k.requirements.info_enviada ? null : h('button', { class: 'link', type: 'button', onclick: () => { cur = 4; draw(); } }, '(anar a "Resum i enviament")')),
+          h('li', {}, k.requirements.docs_completa ? '✅' : '⬜', ' Documents obligatoris pujats i vigents ', k.requirements.docs_completa ? null : h('button', { class: 'link', type: 'button', onclick: () => { cur = 3; draw(); } }, '(anar a "Documents")'))));
+
+    if (acc) {
+      const e = c.rec.economy;
+      return h('div', {},
+        h('div', { class: 'row tight' }, contractChip(k.status), ' ', pdf(acc)),
+        h('p', {}, `Has contractat el pressupost ${acc.number} amb la tarifa ${acc.tier.label}. El preu queda fixat.`),
+        lineTable(acc),
+        h('h3', {}, 'Pagament'),
+        h('div', { class: 'econ' }, ...[['Total', e.valor_total], ['Pagat', e.imports_pagats], ['Pendent', e.pendent_de_pagament]].flatMap(([l, v], i) => [h('div', { class: i === 2 ? 'pend' : '' }, l), h('div', { class: `num ${i === 2 ? 'pend' : ''}` }, fmtEur(v))])),
+        k.payment ? h('div', { class: 'note info' },
+          h('p', {}, k.payment.instructions),
+          k.payment.iban ? h('p', {}, 'IBAN: ', h('strong', {}, k.payment.iban)) : h('p', { class: 'muted' }, 'L\'organització encara t\'indicarà el compte de pagament.'),
+          k.payment.bizum ? h('p', {}, 'Bizum: ', h('strong', {}, k.payment.bizum)) : null,
+          h('p', {}, 'Concepte: ', h('strong', {}, k.payment.concept))) : null,
+        c.rec.pagaments.length ? h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['Pagament', 'Data', 'Mètode', 'Import'].map((t) => h('th', {}, t)))),
+          h('tbody', {}, c.rec.pagaments.map((p) => h('tr', {}, h('td', {}, `${p.numero_pagament}º`), h('td', {}, fmtDate(p.data_pagament)), h('td', {}, p.metode_pagament), h('td', { class: 'num' }, fmtEur(p.import)))))) : null,
+        k.receipt ? h('div', { class: 'note info' }, h('strong', {}, `Alta confirmada. Rebut ${k.receipt.number}. `), h('a', { class: 'btn', href: `/api/inscriptions/${c.rec.id}/receipt.pdf` }, 'Descarrega el rebut (PDF)'))
+          : h('p', { class: 'muted small' }, 'Quan l\'organització rebi el pagament complet i validi la documentació, confirmarà l\'alta i podràs descarregar el rebut aquí.'),
+        h('p', { class: 'muted small' }, 'Les setmanes ja no es poden modificar. Per fer-hi canvis, contacta amb l\'organització.'));
+    }
+
+    return h('div', {},
+      h('p', {}, 'Tria les setmanes i el servei de dinar. Veuràs el preu al moment i podràs generar un pressupost.'),
+      stepCalendar(c),
+      h('div', { class: 'row tight' }, h('button', { class: 'accent', type: 'button', onclick: () => act(async () => {
+        const r = await api('POST', `/api/inscriptions/${c.rec.id}/quotes`, {});
+        c.errors = {};
+        c.applyServer(r.inscription);
+        toast(`Pressupost ${r.quote.number} generat`);
+        c.rerender();
+      }) }, open ? 'Genera un pressupost nou' : 'Genera el pressupost')),
+      open ? h('div', { class: 'card' },
+        h('h3', {}, `Pressupost ${open.number} `, chip(`Tarifa ${open.tier.label}`, 'grey')),
+        open.valid_until ? h('p', { class: 'small muted' }, `Tarifa vàlida fins al ${fmtDate(open.valid_until)}. En acceptar el pressupost, la tarifa i el preu queden fixats.`) : null,
+        lineTable(open),
+        h('div', { class: 'row tight' }, pdf(open), h('button', { class: 'accent', type: 'button', onclick: () => act(async () => {
+          if (!confirm(`Acceptar i contractar el pressupost ${open.number} per ${fmtEur(open.economy.valor_total)}? Les setmanes quedaran bloquejades.`)) return;
+          const r = await api('POST', `/api/inscriptions/${c.rec.id}/quotes/${open.id}/accept`, { total_brut: open.economy.total_brut });
+          c.applyServer(r.inscription);
+          toast('Pressupost acceptat. Ja pots fer el pagament.');
+          c.rerender();
+        }) }, 'Accepta i contracta'))) : null);
+  }
   async function submit() {
     await ctx.flush();
     try {
       const inscr = await api('POST', `/api/inscriptions/${id}/submit`, {});
       ctx.errors = {};
       ctx.applyServer(inscr.inscription);
-      toast('Inscripció enviada. Gràcies!');
-      go('#/');
+      toast('Inscripció enviada. Ara pots triar les setmanes i contractar.');
+      cur = 5;
+      draw();
+      window.scrollTo(0, 0);
     } catch (e) {
       if (e.details?.errors) {
         ctx.errors = e.details.errors;
@@ -627,7 +691,7 @@ function authView(mode) {
 }
 
 // ---------------------------------------------------------------- administració: llista
-const adminFilters = { q: '', week: '', tipus: '', pagament: '', docs: '', estat: '' };
+const adminFilters = { q: '', week: '', tipus: '', pagament: '', docs: '', estat: '', contracte: '' };
 async function adminListView() {
   const cat = state.catalog;
   const tableBox = h('div', { class: 'tablewrap' });
@@ -643,7 +707,7 @@ async function adminListView() {
       const nExp = inscriptions.filter((r) => r.docs_caducats.length).length;
       summaryBox.textContent = `${inscriptions.length} inscripcions · Total pendent de cobrar: ${fmtEur(pend)}` + (nExp ? ` · ⚠ ${nExp} amb documents caducats` : '');
       tableBox.replaceChildren(h('table', { class: 'grid' },
-        h('thead', {}, h('tr', {}, ['Participant', 'Tutor/a', 'Contacte', 'Setmanes', 'Casal', 'Total', 'Pagat', 'Pendent', 'Pagament', 'Docs', 'Samarreta', 'Estat', ''].map((t) => h('th', {}, t)))),
+        h('thead', {}, h('tr', {}, ['Participant', 'Tutor/a', 'Contacte', 'Setmanes', 'Casal', 'Total', 'Pagat', 'Pendent', 'Pagament', 'Contractació', 'Docs', 'Samarreta', 'Estat', ''].map((t) => h('th', {}, t)))),
         h('tbody', {}, inscriptions.map((r) => h('tr', {},
           h('td', {}, h('strong', {}, `${r.infant_cognoms}, ${r.infant_nom}`)),
           h('td', {}, `${r.tutor_nom} ${r.tutor_cognoms}`),
@@ -652,6 +716,7 @@ async function adminListView() {
           h('td', { class: 'small' }, r.tipus.join(', ')),
           h('td', { class: 'num' }, fmtEur(r.valor_total)), h('td', { class: 'num' }, fmtEur(r.imports_pagats)), h('td', { class: 'num' }, fmtEur(r.pendent_de_pagament)),
           h('td', {}, r.pagament_estat === 'pagat' ? chip('Pagat', 'ok') : chip('Pendent', 'warn')),
+          h('td', {}, contractChip(r.contract_status), r.num_rebut ? h('div', { class: 'small muted' }, r.num_rebut) : r.num_pressupost ? h('div', { class: 'small muted' }, r.num_pressupost) : null),
           h('td', {}, r.docs_caducats.length ? chip(`⚠ Caducat: ${r.docs_caducats.map((k) => DOC_SHORT[k] ?? k).join(', ')}`, 'bad') : r.docs_completa ? chip('Completa', 'ok') : chip('Incompleta', 'warn')),
           h('td', {}, r.samarreta_entregada ? chip('Entregada', 'ok') : chip('Pendent', 'grey')),
           h('td', {}, r.status === 'submitted' ? chip('Enviada', 'ok') : chip('Esborrany', 'grey')),
@@ -667,6 +732,7 @@ async function adminListView() {
       sel('tipus', 'Tipus de casal', cat.casal_types.map((t) => [t, t])),
       sel('pagament', 'Pagament', [['pendent', 'Pendent'], ['pagat', 'Pagat']]),
       sel('docs', 'Documentació', [['completa', 'Completa'], ['incompleta', 'Incompleta'], ['caducats', '⚠ Amb documents caducats']]),
+      sel('contracte', 'Contractació', Object.entries(CONTRACT_LABEL).map(([v, [l]]) => [v, l])),
       sel('estat', 'Estat', [['submitted', 'Enviada'], ['draft', 'Esborrany']])),
       summaryBox), tableBox), { wide: true }));
   load();
@@ -703,7 +769,7 @@ async function adminDetailView(id) {
   }
   async function saveAdmin() {
     try {
-      const { inscription: srv } = await api('PATCH', `/api/inscriptions/${id}`, { admin: { control_samarretes_entregades: adm.control_samarretes_entregades, talla_verificada: adm.talla_verificada, notes: adm.notes, dte_override: adm.dte_override === '' ? null : adm.dte_override } });
+      const { inscription: srv } = await api('PATCH', `/api/inscriptions/${id}`, { admin: { control_samarretes_entregades: adm.control_samarretes_entregades, talla_verificada: adm.talla_verificada, notes: adm.notes, dte_override: adm.dte_override === '' ? null : adm.dte_override, tier_override: adm.tier_override ?? '' } });
       ctx.applyServer(srv);
       toast('Camps interns desats');
     } catch (e) { toast(e.message, true); }
@@ -723,10 +789,25 @@ async function adminDetailView(id) {
     return h('tr', {}, h('td', {}, k), h('td', {}, c ? (c.value === true ? 'Sí' : c.value === false ? 'No' : '—') : '—'), h('td', {}, c ? fmtDateTime(c.ts) : ''), h('td', {}, c?.ip ?? ''));
   });
 
+  function contractCard() {
+    const k = ctx.rec.contract;
+    const run = async (fn) => { try { const r = await fn(); if (r?.inscription) ctx.applyServer(r.inscription); ctx.rerender(); } catch (e) { toast(e.message, true); } };
+    const accepted = k.quotes.find((q) => q.id === k.accepted_quote_id);
+    return h('div', { class: 'card' }, h('h2', {}, 'Contractació ', contractChip(k.status)),
+      k.quotes.length ? h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['Pressupost', 'Data', 'Tarifa', 'Total', 'Estat', ''].map((t) => h('th', {}, t)))),
+        h('tbody', {}, k.quotes.map((q) => h('tr', {}, h('td', {}, q.number), h('td', {}, fmtDateTime(q.created_at)), h('td', {}, q.tier.label), h('td', { class: 'num' }, fmtEur(q.economy.valor_total)),
+          h('td', {}, q.status + (q.accepted_at ? ` (${fmtDateTime(q.accepted_at)})` : '')), h('td', {}, h('a', { class: 'btn secondary small', href: `/api/inscriptions/${id}/quotes/${q.id}/pdf` }, 'PDF')))))) : h('p', { class: 'muted' }, 'La família encara no ha generat cap pressupost.'),
+      h('div', { class: 'row tight' },
+        k.quotes.some((q) => ['emes', 'acceptat'].includes(q.status)) && !k.receipt ? h('button', { class: 'danger small', onclick: async () => { const reason = prompt('Motiu de l\'anul·lació (opcional). Es desbloquejaran les setmanes i la tarifa.'); if (reason === null) return; await run(() => api('POST', `/api/admin/inscriptions/${id}/quotes/cancel`, { reason })); } }, 'Anul·la el pressupost') : null,
+        accepted && !k.receipt ? h('button', { class: 'accent', onclick: async () => { if (!confirm('Confirmar l\'alta i emetre el rebut? Cal que estigui tot cobrat i els documents validats.')) return; await run(() => api('POST', `/api/admin/inscriptions/${id}/alta`, {})); } }, 'Confirma l\'alta i emet el rebut') : null,
+        k.receipt ? h('a', { class: 'btn', href: `/api/inscriptions/${id}/receipt.pdf` }, `Rebut ${k.receipt.number} (PDF)`) : null),
+      accepted && !k.receipt ? h('p', { class: 'muted small' }, 'Registra els pagaments a sota; l\'alta només es pot confirmar si queda 0 € pendent i els documents obligatoris estan validats.') : null);
+  }
   function draw() {
     ctx.ecoBoxes = [];
     alertBox.replaceChildren(...(ctx.rec.docs_caducats?.length ? [h('div', { class: 'note bad' }, h('strong', {}, '⚠ Documents caducats: '), ctx.rec.docs_caducats.map((k) => DOC_SHORT[k] ?? k).join(', '))] : []));
     box.replaceChildren(
+      contractCard(),
       h('div', { class: 'card' }, h('h2', {}, 'Resum econòmic i pagaments'), econBox(ctx), h('h3', {}, 'Control de pagaments'), h('div', { class: 'tablewrap' }, payTable()),
         h('p', {}, h('button', { onclick: savePays }, 'Desa els pagaments'))),
       h('div', { class: 'card' }, h('h2', {}, 'Gestió interna'),
@@ -735,6 +816,8 @@ async function adminDetailView(id) {
           h('label', { class: 'field' }, `Talla verificada (indicada: ${ctx.rec.participant.talla_samarreta || '—'})`, h('select', { onchange: (e) => (adm.talla_verificada = e.target.value) }, h('option', { value: '' }, '—'), state.catalog.shirt_sizes.map((s) => h('option', { value: s, selected: adm.talla_verificada === s }, s)))),
           h('label', { class: 'field' }, 'Descompte manual (%) — buit = automàtic', h('input', { type: 'number', min: '0', max: '100', step: '0.5', value: adm.dte_override ?? '', oninput: (e) => (adm.dte_override = e.target.value) }),
             h('div', { class: 'hint' }, `Automàtic: ${state.catalog.discounts.monoparental_percent}% si és família monoparental i el document està validat. Aquí també es poden aplicar descomptes per germans.`))),
+        h('label', { class: 'field' }, 'Tarifa (buit = automàtica segons la data)', h('select', { onchange: (e) => (adm.tier_override = e.target.value) }, h('option', { value: '' }, 'Automàtica'), state.catalog.tiers.map((t) => h('option', { value: t.id, selected: adm.tier_override === t.id }, t.label))),
+          h('div', { class: 'hint' }, 'Només s\'aplica mentre no hi hagi un pressupost acceptat (aleshores la tarifa queda fixada).')),
         h('label', { class: 'field' }, 'Notes internes (no visibles per a la família)', h('textarea', { oninput: (e) => (adm.notes = e.target.value) }, adm.notes ?? '')),
         h('button', { onclick: saveAdmin }, 'Desa els camps interns')),
       h('div', { class: 'card' }, h('h2', {}, 'Documents'), stepDocs(ctx)),
@@ -752,6 +835,55 @@ async function adminDetailView(id) {
     h('div', { class: 'spread' }, h('h1', {}, title, ' ', inscription.status === 'submitted' ? chip('Enviada', 'ok') : chip('Esborrany', 'grey')), h('div', { class: 'row tight' }, ctx.saveEl, h('a', { class: 'btn secondary', href: `/api/admin/inscriptions/${id}/zip` }, 'Descarrega ZIP'), h('a', { class: 'btn secondary', href: '#/admin' }, '← Llista'))),
     h('p', { class: 'muted small' }, `Creada ${fmtDateTime(inscription.created_at)} · Última modificació ${fmtDateTime(inscription.updated_at)}`),
     alertBox, box), { wide: true }));
+}
+
+async function tariffsView() {
+  const [{ tariffs: t0 }, { settings: s0, missing_fiscal }] = await Promise.all([api('GET', '/api/admin/tariffs'), api('GET', '/api/admin/settings')]);
+  const t = structuredClone(t0);
+  const org = { ...s0.org };
+  const numIn = (get, set, w) => h('input', { type: 'number', min: '0', step: '0.01', value: get() ?? '', class: 'pricein', oninput: (e) => set(e.target.value) });
+  const arr = (a) => a.map((_, i) => h('td', {}, numIn(() => a[i], (v) => (a[i] = v === '' ? null : v))));
+  const tierLabel = (id) => t.tiers.find((x) => x.id === id)?.label ?? id;
+  const week = (i) => `${i + 1} setm.`;
+  const priceTable = (title, nodeByTier) => h('div', { class: 'card' }, h('h3', {}, title),
+    h('div', { class: 'tablewrap' }, h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, h('th', {}, 'Tarifa'), [0, 1, 2, 3, 4].map((i) => h('th', {}, week(i))))),
+      h('tbody', {}, Object.entries(nodeByTier).map(([tier, a]) => h('tr', {}, h('th', {}, tierLabel(tier)), arr(a)))))));
+  const orgField = (k, label, opts = {}) => h('label', { class: 'field' }, label, opts.area ? (() => { const ta = h('textarea', { oninput: (e) => (org[k] = e.target.value) }); ta.value = org[k] ?? ''; return ta; })() : h('input', { type: 'text', value: org[k] ?? '', oninput: (e) => (org[k] = e.target.value) }), opts.hint ? h('div', { class: 'hint' }, opts.hint) : null);
+  async function saveTariffs() {
+    try {
+      const r = await api('PUT', '/api/admin/tariffs', { tiers: t.tiers, lunch: t.lunch, discounts: t.discounts, prices: t.prices });
+      Object.assign(state.catalog, { lunch: r.tariffs.lunch, discounts: r.tariffs.discounts, tiers: r.tariffs.tiers });
+      toast('Tarifes desades. S\'apliquen a les inscripcions que encara no han acceptat pressupost.');
+    } catch (e) { toast(e.message, true); }
+  }
+  async function saveOrg() {
+    try { await api('PUT', '/api/admin/settings', { org }); toast('Dades de l\'organització desades'); } catch (e) { toast(e.message, true); }
+  }
+  mount(layout(h('div', {},
+    h('h1', {}, `Tarifes ${t.year} i configuració`),
+    missing_fiscal.length ? h('div', { class: 'note bad' }, 'Falten dades fiscals imprescindibles per als pressupostos i rebuts: ', missing_fiscal.map((k) => ({ legal_name: 'raó social', nif: 'NIF', address: 'adreça', iban: 'IBAN' }[k])).join(', '), '.') : null,
+    h('div', { class: 'card' }, h('h2', {}, 'Dates de canvi de tarifa'),
+      h('p', { class: 'muted small' }, 'Cada tarifa s\'aplica fins al dia indicat (inclòs). Després s\'aplica la següent. La darrera (PVP) no caduca.'),
+      h('div', { class: 'row' }, t.tiers.slice(0, -1).map((x) => h('label', { class: 'field' }, `${x.label} fins al`, h('input', { type: 'date', value: x.until, onchange: (e) => (x.until = e.target.value) })))),
+      h('h2', {}, 'Dinar i descomptes'),
+      h('div', { class: 'row' },
+        h('label', { class: 'field' }, 'Dinar, setmana completa (€)', numIn(() => t.lunch.per_week, (v) => (t.lunch.per_week = v))),
+        h('label', { class: 'field' }, 'Dinar, dia solt (€)', numIn(() => t.lunch.per_day, (v) => (t.lunch.per_day = v))),
+        h('label', { class: 'field' }, 'Descompte família monoparental (%)', numIn(() => t.discounts.monoparental_percent, (v) => (t.discounts.monoparental_percent = v))))),
+    ...Object.entries(t.prices.mati).map(([g, o]) => priceTable(`Matí · ${t.groups[g].label}`, o)),
+    priceTable('Tarda', t.prices.tarda),
+    ...Object.entries(t.prices.tot_dia).map(([g, o]) => priceTable(`Matí + dinar + tarda (tot el dia) · ${t.groups[g].label}`, o)),
+    h('div', { class: 'note info' }, 'Els preus són el total per a 1, 2, 3, 4 o 5 setmanes. Per a més de 5 setmanes es combinen blocs de 5 + la resta. Els tipus sense tarifa (p. ex. Summer Camp) queden com a "tarifa pendent".'),
+    h('p', {}, h('button', { class: 'accent', onclick: saveTariffs }, 'Desa les tarifes')),
+    h('div', { class: 'card' }, h('h2', {}, 'Dades de l\'organització (pressupostos i rebuts)'),
+      h('div', { class: 'row' }, orgField('name', 'Nom comercial'), orgField('legal_name', 'Raó social'), orgField('nif', 'NIF')),
+      h('div', { class: 'row' }, orgField('address', 'Adreça'), orgField('city', 'Codi postal i ciutat')),
+      h('div', { class: 'row' }, orgField('phone', 'Telèfon'), orgField('email', 'Correu')),
+      h('div', { class: 'row' }, orgField('iban', 'IBAN'), orgField('bizum', 'Bizum (telèfon)')),
+      orgField('payment_instructions', 'Instruccions de pagament per a les famílies', { area: true }),
+      orgField('tax_note', 'Nota fiscal / IVA (peu dels documents)', { area: true, hint: 'P. ex. "Operació exempta d\'IVA segons l\'art. 20…". Confirmar amb la gestoria.' }),
+      orgField('footer', 'Peu de pàgina addicional', { area: true }),
+      h('button', { onclick: saveOrg }, 'Desa les dades')))));
 }
 
 async function auditView() {
@@ -785,6 +917,7 @@ async function render() {
       if (!isAdmin) return go('#/');
       if (path === '/admin') return await adminListView();
       if (path === '/admin/audit') return await auditView();
+      if (path === '/admin/tarifes') return await tariffsView();
       if ((m = /^\/admin\/i\/([0-9a-f-]{36})$/.exec(path))) return await adminDetailView(m[1]);
       return go('#/admin');
     }

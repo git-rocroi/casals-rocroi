@@ -28,7 +28,7 @@ const safeUser = (u) => ({
 });
 
 export function buildRoutes(d) {
-  const { config, catalog, users, sessions, insc, audit, limiter, tariffs } = d;
+  const { config, catalog, users, sessions, insc, audit, limiter, tariffs, settings, contracts } = d;
   const routes = [];
   const add = (method, pattern, auth, handler, opts = {}) => {
     const names = [];
@@ -329,6 +329,65 @@ export function buildRoutes(d) {
     ctx.json(200, { tariffs: t });
   });
 
+  add('GET', '/api/admin/settings', 'admin', async (ctx) => {
+    ctx.json(200, { settings: settings.current(), missing_fiscal: settings.missingFiscal() });
+  });
+
+  add('PUT', '/api/admin/settings', 'admin', async (ctx) => {
+    const s = await settings.update(await ctx.body(), ctx.user.id);
+    await act(ctx, 'admin.settings_update', {});
+    ctx.json(200, { settings: s, missing_fiscal: settings.missingFiscal() });
+  });
+
+  // ===================== contractació: pressupost -> compra -> alta -> rebut =====================
+  const freshInscription = async (ctx, id) => {
+    const { rec, dec } = await insc.get(id, actorOf(ctx));
+    return insc.toApi(rec, dec, actorOf(ctx));
+  };
+
+  add('POST', '/api/inscriptions/:id/quotes', 'user', async (ctx) => {
+    const qid = await contracts.generateQuote(ctx.params.id, actorOf(ctx));
+    const inscription = await freshInscription(ctx, ctx.params.id);
+    const q = inscription.contract.quotes.find((x) => x.id === qid);
+    await act(ctx, 'quote.generate', { inscription_id: ctx.params.id, subject_user_id: inscription.user_id, quote: q.number, total: q.economy.valor_total });
+    ctx.json(201, { quote: q, inscription });
+  });
+
+  add('POST', '/api/inscriptions/:id/quotes/:qid/accept', 'user', async (ctx) => {
+    const { total_brut } = await ctx.body();
+    await contracts.acceptQuote(ctx.params.id, ctx.params.qid, total_brut, actorOf(ctx), ctx.ip);
+    const inscription = await freshInscription(ctx, ctx.params.id);
+    await act(ctx, 'quote.accept', { inscription_id: ctx.params.id, subject_user_id: inscription.user_id, quote_id: ctx.params.qid });
+    ctx.json(200, { inscription });
+  });
+
+  add('GET', '/api/inscriptions/:id/quotes/:qid/pdf', 'user', async (ctx) => {
+    const { buf, filename, rec, quote } = await contracts.quotePdf(ctx.params.id, ctx.params.qid, actorOf(ctx));
+    await act(ctx, 'quote.pdf', { inscription_id: rec.id, subject_user_id: rec.user_id, quote: quote.number });
+    ctx.res.removeHeader('Content-Security-Policy');
+    ctx.send(200, buf, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${filename}"` });
+  });
+
+  add('GET', '/api/inscriptions/:id/receipt.pdf', 'user', async (ctx) => {
+    const { buf, filename, rec, receipt } = await contracts.receiptPdf(ctx.params.id, actorOf(ctx));
+    await act(ctx, 'receipt.pdf', { inscription_id: rec.id, subject_user_id: rec.user_id, receipt: receipt.number });
+    ctx.res.removeHeader('Content-Security-Policy');
+    ctx.send(200, buf, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${filename}"` });
+  });
+
+  add('POST', '/api/admin/inscriptions/:id/quotes/cancel', 'admin', async (ctx) => {
+    const { reason } = await ctx.body();
+    const r = await contracts.cancelQuote(ctx.params.id, reason, actorOf(ctx));
+    await act(ctx, 'quote.cancel', { inscription_id: ctx.params.id });
+    ctx.json(200, { ...r, inscription: await freshInscription(ctx, ctx.params.id) });
+  });
+
+  add('POST', '/api/admin/inscriptions/:id/alta', 'admin', async (ctx) => {
+    const receipt = await contracts.confirmAlta(ctx.params.id, actorOf(ctx));
+    await act(ctx, 'alta.confirm', { inscription_id: ctx.params.id, receipt: receipt.number });
+    ctx.json(200, { receipt, inscription: await freshInscription(ctx, ctx.params.id) });
+  });
+
   add('GET', '/api/admin/audit', 'admin', async (ctx) => {
     const limit = Math.min(1000, Math.max(1, Number(ctx.query.limit) || 200));
     ctx.json(200, { events: await audit.read({ limit, inscription_id: ctx.query.inscription_id, actor_id: ctx.query.actor_id }) });
@@ -340,6 +399,7 @@ export function buildRoutes(d) {
 export const PARAM_VALIDATORS = {
   id: isUuid,
   fileId: isUuid,
+  qid: isUuid,
   key: (v) => Object.hasOwn(DOCS, v),
   provider: (v) => Object.hasOwn(OAUTH, v),
 };

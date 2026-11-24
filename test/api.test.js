@@ -518,3 +518,128 @@ test('la capçalera de seguretat i el fitxer estàtic funcionen', async () => {
   assert.equal(r.headers.get('x-frame-options'), 'SAMEORIGIN');
   assert.ok(ROOT);
 });
+
+// ---------------------------------------------------------------- contractació: pressupost -> compra -> alta -> rebut
+async function readyFamily(email) {
+  const t = await newTutor(email);
+  const id = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  await t.call('PATCH', `/api/inscriptions/${id}`, validForm());
+  const sub = await t.call('POST', `/api/inscriptions/${id}/submit`, {});
+  assert.equal(sub.status, 200, JSON.stringify(sub.data));
+  return { t, id };
+}
+const uploadAll = async (t, id, validate = false) => {
+  const cur = (await t.call('GET', `/api/inscriptions/${id}`)).data.inscription;
+  for (const k of cur.required_docs) {
+    const up = await t.call('PUT', `/api/inscriptions/${id}/docs/${k}`, PDF, { headers: EXP });
+    assert.equal(up.status, 201, k);
+    if (validate) assert.equal((await adminJar.call('POST', `/api/inscriptions/${id}/docs/${k}/${up.data.file.id}/validate`, { status: 'validat' })).status, 200);
+  }
+};
+
+test('contractació: bloquejada fins a tenir dades enviades i documents; pressupost -> acceptació -> pagament -> alta -> rebut', async () => {
+  const { t, id } = await readyFamily('contracte@test.cat');
+  let ins = (await t.call('GET', `/api/inscriptions/${id}`)).data.inscription;
+  assert.equal(ins.contract.status, 'sense_pressupost');
+  assert.equal(ins.contract.unlocked, false);
+  assert.equal((await t.call('POST', `/api/inscriptions/${id}/quotes`, {})).status, 409);
+
+  await uploadAll(t, id);
+  ins = (await t.call('GET', `/api/inscriptions/${id}`)).data.inscription;
+  assert.equal(ins.contract.unlocked, true);
+
+  // pressupost: matí vela 2 setm. (200) + tarda 1 (40) + dinar 2 setm. (96) + 3 dies solts (33) = 369, tarifa PVP/PROMO segons la data
+  const q = await t.call('POST', `/api/inscriptions/${id}/quotes`, {});
+  assert.equal(q.status, 201, JSON.stringify(q.data));
+  const quote = q.data.quote;
+  assert.match(quote.number, /^P-2026-\d{4}$/);
+  assert.equal(quote.economy.total_brut, 369);
+  assert.equal(q.data.inscription.contract.status, 'pressupost_emes');
+  const pdf = await t.call('GET', `/api/inscriptions/${id}/quotes/${quote.id}/pdf`);
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.data.subarray(0, 5).toString(), '%PDF-');
+  assert.match(pdf.headers.get('content-disposition'), /attachment/);
+
+  // preu desactualitzat -> 409; calendari canviat després del pressupost -> 409 stale
+  assert.equal((await t.call('POST', `/api/inscriptions/${id}/quotes/${quote.id}/accept`, { total_brut: 1 })).status, 409);
+  await t.call('PATCH', `/api/inscriptions/${id}`, { calendar: { ...validForm().calendar, setmanes_tarda: [] } });
+  assert.equal((await t.call('POST', `/api/inscriptions/${id}/quotes/${quote.id}/accept`, { total_brut: 369 })).data.error.code, 'stale');
+  await t.call('PATCH', `/api/inscriptions/${id}`, { calendar: validForm().calendar });
+  const q2 = (await t.call('POST', `/api/inscriptions/${id}/quotes`, {})).data.quote;
+  assert.notEqual(q2.number, quote.number);
+
+  // un altre tutor no pot veure ni acceptar
+  const other = await newTutor('contracte-altre@test.cat');
+  assert.equal((await other.call('GET', `/api/inscriptions/${id}/quotes/${q2.id}/pdf`)).status, 404);
+  assert.equal((await other.call('POST', `/api/inscriptions/${id}/quotes/${q2.id}/accept`, { total_brut: 369 })).status, 404);
+
+  // l'acceptació fixa la tarifa i bloqueja les setmanes
+  const acc = await t.call('POST', `/api/inscriptions/${id}/quotes/${q2.id}/accept`, { total_brut: 369 });
+  assert.equal(acc.status, 200, JSON.stringify(acc.data));
+  assert.equal(acc.data.inscription.contract.status, 'pendent_pagament');
+  assert.equal(acc.data.inscription.contract.accepted_quote_id, q2.id);
+  const locked = await t.call('PATCH', `/api/inscriptions/${id}`, { calendar: { ...validForm().calendar, setmanes_mati: ['w01'] } });
+  assert.equal(locked.status, 409);
+  assert.equal(locked.data.error.code, 'locked');
+
+  // un canvi de tarifes ja no afecta el pressupost acceptat
+  const tar = (await adminJar.call('GET', '/api/admin/tariffs')).data.tariffs;
+  const bump = structuredClone(tar.prices);
+  for (const tier of ['pre_ss', 'promo', 'pvp']) bump.tarda[tier] = [999, 999, 999, 999, 999];
+  assert.equal((await adminJar.call('PUT', '/api/admin/tariffs', { prices: bump })).status, 200);
+  assert.equal((await t.call('GET', `/api/inscriptions/${id}`)).data.inscription.economy.valor_total, 369);
+
+  // alta: l'admin necessita cobrament complet i documents validats; la família no pot
+  assert.equal((await t.call('POST', `/api/admin/inscriptions/${id}/alta`, {})).status, 403);
+  const early = await adminJar.call('POST', `/api/admin/inscriptions/${id}/alta`, {});
+  assert.equal(early.status, 409);
+  assert.equal(early.data.error.code, 'not_ready_alta');
+  assert.equal((await t.call('GET', `/api/inscriptions/${id}/receipt.pdf`)).status, 404);
+
+  await adminJar.call('PATCH', `/api/inscriptions/${id}`, { pagaments: [{ numero_pagament: 1, import: 369, data_pagament: '2026-05-01', metode_pagament: 'Transferència' }] });
+  assert.equal((await adminJar.call('POST', `/api/admin/inscriptions/${id}/alta`, {})).data.error.code, 'not_ready_alta'); // falten validar documents
+  await uploadAll(t, id, true);
+  const alta = await adminJar.call('POST', `/api/admin/inscriptions/${id}/alta`, {});
+  assert.equal(alta.status, 200, JSON.stringify(alta.data));
+  assert.match(alta.data.receipt.number, /^R-2026-\d{4}$/);
+  assert.equal(alta.data.inscription.contract.status, 'rebut_emes');
+  const rec = await t.call('GET', `/api/inscriptions/${id}/receipt.pdf`);
+  assert.equal(rec.status, 200);
+  assert.equal(rec.data.subarray(0, 5).toString(), '%PDF-');
+  // no es pot emetre dues vegades ni anul·lar després del rebut
+  assert.equal((await adminJar.call('POST', `/api/admin/inscriptions/${id}/alta`, {})).status, 409);
+  assert.equal((await adminJar.call('POST', `/api/admin/inscriptions/${id}/quotes/cancel`, {})).status, 409);
+  // llista admin: filtre i columnes
+  const list = (await adminJar.call('GET', '/api/admin/inscriptions?contracte=rebut_emes')).data.inscriptions;
+  assert.ok(list.some((r) => r.id === id && r.num_rebut === alta.data.receipt.number));
+});
+
+test('contractació: l\'admin pot anul·lar el pressupost i es desbloqueja el calendari; configuració de l\'organització', async () => {
+  const { t, id } = await readyFamily('anula@test.cat');
+  await uploadAll(t, id);
+  const q = (await t.call('POST', `/api/inscriptions/${id}/quotes`, {})).data.quote;
+  await t.call('POST', `/api/inscriptions/${id}/quotes/${q.id}/accept`, { total_brut: q.economy.total_brut });
+  assert.equal((await t.call('POST', `/api/admin/inscriptions/${id}/quotes/cancel`, {})).status, 403);
+  const c = await adminJar.call('POST', `/api/admin/inscriptions/${id}/quotes/cancel`, { reason: 'Error de setmanes' });
+  assert.equal(c.status, 200);
+  assert.equal(c.data.inscription.contract.status, 'sense_pressupost');
+  const ok = await t.call('PATCH', `/api/inscriptions/${id}`, { calendar: { ...validForm().calendar, setmanes_mati: ['w01'], dinar_setmanes_completes: ['w01'] } });
+  assert.equal(ok.status, 200);
+
+  assert.equal((await t.call('GET', '/api/admin/settings')).status, 403);
+  const s = await adminJar.call('PUT', '/api/admin/settings', { org: { legal_name: 'RocRoi SL', nif: 'B12345678', address: 'C/ Mar 1', iban: 'es91 2100 0418 4502 0005 1332' } });
+  assert.equal(s.status, 200);
+  assert.equal(s.data.settings.org.iban, 'ES9121000418450200051332');
+  assert.deepEqual(s.data.missing_fiscal, []);
+  assert.equal((await adminJar.call('PUT', '/api/admin/settings', { org: { iban: 'xx' } })).status, 422);
+});
+
+test('preus editables per l\'admin: tarifes, dinar, monoparental i dates', async () => {
+  const cur = (await adminJar.call('GET', '/api/admin/tariffs')).data.tariffs;
+  const r = await adminJar.call('PUT', '/api/admin/tariffs', { lunch: { per_week: 50, per_day: 12 }, discounts: { monoparental_percent: 15 }, tiers: [{ id: 'promo', until: '2026-06-15' }] });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.tariffs.lunch.per_week, 50);
+  assert.equal(r.data.tariffs.tiers[1].until, '2026-06-15');
+  assert.equal((await adminJar.call('PUT', '/api/admin/tariffs', { lunch: { per_week: -3 } })).status, 422);
+  await adminJar.call('PUT', '/api/admin/tariffs', { lunch: cur.lunch, discounts: cur.discounts, tiers: cur.tiers });
+});

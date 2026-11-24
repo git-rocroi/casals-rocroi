@@ -83,3 +83,17 @@ DNI/identitat, CatSalut i document de família monoparental exigeixen una **data
 - Un document caducat no compta com a documentació completa i l'admin **no el pot validar**.
 - La família (o l'admin) pot corregir la data sense tornar a pujar el fitxer; si la canvia la família sobre un document ja validat, l'admin l'ha de tornar a validar.
 - Per canviar quins documents tenen caducitat: `expires: true` a `DOCS` (`src/lib/schema.js`).
+
+## Tarifes i configuració (admin)
+
+Menú **Tarifes i configuració** (`#/admin/tarifes`): l'administració pot canviar cada any **tots els preus**: dates de canvi de tarifa (Pre SS / PROMO / PVP), preus d'1 a 5 setmanes de matí (per grup de casal), tarda i "tot el dia", preu del dinar (setmana/dia) i % de descompte monoparental. Es desen a `storage/data/tariffs_{any}.json`; una temporada nova es crea copiant l'anterior amb les dates mogudes un any. Les dades de l'organització (raó social, NIF, adreça, IBAN, Bizum, nota d'IVA, instruccions de pagament) també s'hi editen i surten als PDF (`storage/data/settings.json`).
+Per inscripció, l'admin pot forçar una tarifa (camp "Tarifa") o un descompte manual.
+
+## Contractació: pressupost → compra → pagament → alta → rebut
+
+1. La família completa dades i documents (passos 1-5) i envia la inscripció.
+2. Pas 6 "Contractació": tria setmanes i dinar, veu el preu i **genera un pressupost** (`P-{any}-NNNN`, PDF).
+3. **Accepta i contracta**: la tarifa i el preu queden fixats (encara que després canviïn les tarifes) i les setmanes es bloquegen.
+4. Paga per transferència/Bizum (instruccions i concepte a la pantalla). L'admin registra els pagaments.
+5. L'admin **confirma l'alta** (cal tot cobrat + documents obligatoris validats): s'emet el **rebut** (`R-{any}-NNNN`, PDF).
+L'admin pot anul·lar un pressupost (desbloqueja setmanes i tarifa) mentre no hi hagi rebut. Passarel·la de targeta: s'hi pot connectar més endavant registrant el pagament automàticament com ara ho fa l'admin (punt d'extensió: `contracts.js` + pagaments).

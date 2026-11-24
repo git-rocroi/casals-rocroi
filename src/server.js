@@ -7,6 +7,9 @@ import { createUsers, createSessions, createAudit, createLimiter, normEmail } fr
 import { createInscriptionService } from './lib/inscriptions.js';
 import { loadCatalog } from './lib/calendar.js';
 import { createTariffs } from './lib/tariffs.js';
+import { createSettings } from './lib/settings.js';
+import { createContracts } from './lib/contracts.js';
+import { todayISO } from './lib/calendar.js';
 import { HttpError, sendJSON, readBody, parseCookies, clientIp } from './lib/http.js';
 import { buildRoutes, PARAM_VALIDATORS, SESSION_COOKIE } from './routes.js';
 
@@ -30,8 +33,11 @@ export async function createApp(config, { catalog } = {}) {
   const sessions = createSessions(store, config);
   const audit = createAudit(store);
   const limiter = createLimiter();
-  const insc = createInscriptionService({ store, cry, catalog, config });
-  const routes = buildRoutes({ config, catalog, users, sessions, insc, audit, limiter, tariffs });
+  const settings = createSettings({ store });
+  await settings.load();
+  const insc = createInscriptionService({ store, cry, catalog, config, settings });
+  const contracts = createContracts({ store, catalog, insc, settings, today: () => todayISO(config.timezone) });
+  const routes = buildRoutes({ config, catalog, users, sessions, insc, audit, limiter, tariffs, settings, contracts });
 
   // Admin inicial des de variables d'entorn (no es modifica si ja existeix)
   if (config.adminEmail && config.adminPassword) {
@@ -169,5 +175,5 @@ export async function createApp(config, { catalog } = {}) {
   });
   server.requestTimeout = 60_000;
 
-  return { server, store, users, sessions, audit, insc, catalog, tariffs };
+  return { server, store, users, sessions, audit, insc, catalog, tariffs, settings, contracts };
 }

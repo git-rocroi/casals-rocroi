@@ -5,7 +5,8 @@ import { HttpError, notFound, sniffFile } from './http.js';
 import {
   DOCS, CONSENT_KEYS, SENSITIVE_PARTICIPANT, emptyForm, sanitizeForm, sanitizeAdmin, sanitizePayments, validateSubmit, isoDate, EXPIRY_MIN, EXPIRY_MAX,
 } from './schema.js';
-import { computeEconomy, round2 } from './pricing.js';
+import { computeEconomy, acceptedQuote, round2 } from './pricing.js';
+import { contractStatus, newContract } from './contracts.js';
 import { buildZip } from './zip.js';
 import { todayISO } from './calendar.js';
 
@@ -26,7 +27,7 @@ const slug = (s) =>
     .replace(/^_+|_+$/g, '')
     .slice(0, 40) || 'x';
 
-export function createInscriptionService({ store, cry, catalog, config, today = () => todayISO(config.timezone) }) {
+export function createInscriptionService({ store, cry, catalog, config, settings, today = () => todayISO(config.timezone) }) {
   const dir = store.dirs.inscriptions;
   const isExpired = (m) => !!(m?.expires_at && m.expires_at < today());
 
@@ -139,9 +140,34 @@ export function createInscriptionService({ store, cry, catalog, config, today = 
     return { ...e, imports_pagats: pagat, pendent_de_pagament: round2(e.valor_total - pagat) };
   }
 
+  function contractView(rec, eco, st) {
+    const c = rec.contract ?? newContract();
+    const acc = acceptedQuote(rec);
+    const requirements = { info_enviada: rec.status === 'submitted', docs_completa: docsComplete(rec, st) };
+    const org = settings?.current().org ?? {};
+    const pubQuote = (q) => ({
+      id: q.id, number: q.number, created_at: q.created_at, status: q.status, tier: q.tier, valid_until: q.valid_until,
+      accepted_at: q.accepted_at ?? null, calendar: q.calendar, economy: q.economy, cancel_reason: q.cancel_reason,
+    });
+    return {
+      status: contractStatus(rec, eco),
+      unlocked: requirements.info_enviada && requirements.docs_completa,
+      requirements,
+      quotes: c.quotes.map(pubQuote),
+      accepted_quote_id: acc?.id ?? null,
+      alta: c.alta ?? { confirmed: false },
+      receipt: c.receipt ?? null,
+      payment: acc
+        ? { iban: org.iban ?? '', bizum: org.bizum ?? '', instructions: org.payment_instructions ?? '',
+            concept: `${acc.number} ${rec.participant.infant_nom ?? ''} ${rec.participant.infant_cognoms ?? ''}`.trim() }
+        : null,
+    };
+  }
+
   function toApi(rec, dec, actor) {
     const isAdmin = actor.role === 'admin';
     const st = docState(rec);
+    const eco = economy(rec, dec);
     return {
       id: rec.id,
       user_id: rec.user_id,
@@ -158,7 +184,8 @@ export function createInscriptionService({ store, cry, catalog, config, today = 
       required_docs: requiredDocs(rec),
       docs_completa: docsComplete(rec, st),
       docs_caducats: Object.entries(st).filter(([, v]) => v === 'caducat').map(([k]) => k),
-      economy: economy(rec, dec),
+      economy: eco,
+      contract: contractView(rec, eco, st),
       pagaments: dec.pagaments,
       admin: isAdmin
         ? rec.admin
@@ -191,6 +218,9 @@ export function createInscriptionService({ store, cry, catalog, config, today = 
       imports_pagats: eco.imports_pagats,
       pendent_de_pagament: eco.pendent_de_pagament,
       tarifes_pendents: eco.tarifes_pendents,
+      contract_status: contractStatus(rec, eco),
+      num_pressupost: acceptedQuote(rec)?.number ?? rec.contract?.quotes?.filter((q) => q.status === 'emes').at(-1)?.number ?? '',
+      num_rebut: rec.contract?.receipt?.number ?? '',
       pagament_estat: eco.valor_total > 0 && eco.pendent_de_pagament <= 0 ? 'pagat' : 'pendent',
       doc_status: st,
       docs_completa: docsComplete(rec, st),
@@ -218,7 +248,7 @@ export function createInscriptionService({ store, cry, catalog, config, today = 
     const rec = {
       id, user_id: user.id, status: 'draft', created_at: now, updated_at: now, submitted_at: null, season_year: catalog.year,
       tutor: form.tutor, consents: {}, participant: {}, logistics: {}, calendar: form.calendar,
-      es_familia_monoparental: null, docs: {},
+      es_familia_monoparental: null, docs: {}, contract: newContract(),
       admin: { control_samarretes_entregades: false, talla_verificada: '', notes: '', dte_override: null, tier_override: '' },
     };
     const dec = emptyDec();
@@ -264,6 +294,8 @@ export function createInscriptionService({ store, cry, catalog, config, today = 
         const errors = validateSubmit(next, catalog, consentValues(rec));
         if (Object.keys(errors).length) throw new HttpError(422, 'invalid', 'Una inscripció enviada ha de continuar sent vàlida', { errors });
       }
+      if (acceptedQuote(rec) && JSON.stringify(next.calendar) !== JSON.stringify(rec.calendar))
+        throw new HttpError(409, 'locked', "Les setmanes ja estan contractades (pressupost acceptat). Cal anul·lar el pressupost per poder modificar-les.");
       applyForm(rec, dec, next);
       return { changed, api: null, rec, dec };
     }).then(({ changed, rec, dec }) => ({ changed, inscription: toApi(rec, dec, actor) }));
@@ -323,6 +355,7 @@ export function createInscriptionService({ store, cry, catalog, config, today = 
         if (filters.docs === 'completa' && !r.docs_completa) return false;
         if (filters.docs === 'incompleta' && r.docs_completa) return false;
         if (filters.docs === 'caducats' && !r.docs_caducats.length) return false;
+        if (filters.contracte && r.contract_status !== filters.contracte) return false;
         if (filters.estat && r.status !== filters.estat) return false;
         if (nq) {
           const hay = norm(`${r.infant_nom} ${r.infant_cognoms} ${r.dni_nie} ${r.tutor_nom} ${r.tutor_cognoms} ${r.email}`);
@@ -550,6 +583,9 @@ export function createInscriptionService({ store, cry, catalog, config, today = 
       ['total_pagat', ({ eco }) => eco.imports_pagats],
       ['pendent_de_pagament', ({ eco }) => eco.pendent_de_pagament],
       ['docs_completa', ({ s }) => yn(s.docs_completa)],
+      ['estat_contractacio', ({ s }) => s.contract_status],
+      ['num_pressupost', ({ s }) => s.num_pressupost],
+      ['num_rebut', ({ s }) => s.num_rebut],
       ['caducitat_identitat', ({ rec }) => rec.docs.identitat_infant?.expires_at],
       ['caducitat_cat_salut', ({ rec }) => rec.docs.cat_salut?.expires_at],
       ['docs_caducats', ({ s }) => s.docs_caducats.join(' | ')],
@@ -580,6 +616,7 @@ export function createInscriptionService({ store, cry, catalog, config, today = 
   }
 
   return {
+    internals: { mutate, get, economy, docState, requiredDocs, docsComplete, toForm },
     create, get, patch, submit, removeInscription, listForUser, listAll, toApi,
     uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry,
     zipForInscription, exportUserData, deleteUserData, csvExport,

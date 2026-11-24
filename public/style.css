@@ -131,3 +131,6 @@ table.grid td.num { text-align: right; font-variant-numeric: tabular-nums; white
 
 input.inline-date { display: inline-block; width: auto; margin: 0 0 0 .3rem; padding: .2rem .4rem; font-size: .85rem; }
 .files label.field { margin: .2rem 0; font-size: .85rem; }
+.checklist { list-style: none; padding: 0; line-height: 1.9; }
+.econ + .muted.small { margin-top: .3rem; }
+.pricein { width: 5.5rem; }
