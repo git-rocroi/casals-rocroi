@@ -97,3 +97,11 @@ Per inscripció, l'admin pot forçar una tarifa (camp "Tarifa") o un descompte m
 4. Paga per transferència/Bizum (instruccions i concepte a la pantalla). L'admin registra els pagaments.
 5. L'admin **confirma l'alta** (cal tot cobrat + documents obligatoris validats): s'emet el **rebut** (`R-{any}-NNNN`, PDF).
 L'admin pot anul·lar un pressupost (desbloqueja setmanes i tarifa) mentre no hi hagi rebut. Passarel·la de targeta: s'hi pot connectar més endavant registrant el pagament automàticament com ara ho fa l'admin (punt d'extensió: `contracts.js` + pagaments).
+
+## Correu i recuperació de contrasenya
+
+- Client SMTP propi sense dependències (`src/lib/mailer.js`): 587 amb STARTTLS o 465 amb TLS directe. Configura `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` i `MAIL_FROM` al `.env` (veure `.env.example`). Es neguen les credencials sense xifrar si el servidor no és local.
+- **Sense SMTP** (desenvolupament a localhost) els correus surten per la consola del servidor, amb l'enllaç inclòs: així es pot provar tot el flux sense servidor de correu. En producció sense SMTP no s'envia res i s'avisa al log.
+- Flux: "Has oblidat la contrasenya?" (`#/forgot`) → correu amb enllaç `#/reset?token=…` (vàlid `RESET_TOKEN_MINUTES`, per defecte 60, **un sol ús**; un enllaç nou invalida l'anterior) → nova contrasenya (mín. 10 caràcters).
+- Seguretat: la resposta és idèntica si el compte existeix o no; només es desa el hash del token; límit de sol·licituds per IP i per correu; en canviar la contrasenya es tanquen totes les sessions obertes i s'envia un avís al correu; tot queda a l'auditoria. També serveix per posar contrasenya a comptes creats amb Google/Facebook.
+- A "Tarifes i configuració" l'admin té el botó **Envia un correu de prova** per comprovar l'SMTP.

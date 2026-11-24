@@ -28,7 +28,7 @@ const safeUser = (u) => ({
 });
 
 export function buildRoutes(d) {
-  const { config, catalog, users, sessions, insc, audit, limiter, tariffs, settings, contracts } = d;
+  const { config, catalog, users, sessions, insc, audit, limiter, tariffs, settings, contracts, mailer, resets } = d;
   const routes = [];
   const add = (method, pattern, auth, handler, opts = {}) => {
     const names = [];
@@ -113,6 +113,47 @@ export function buildRoutes(d) {
     ctx.user = user;
     await act(ctx, 'auth.login');
     ctx.json(200, { user: safeUser(user) });
+  });
+
+  // ===================== recuperació de contrasenya =====================
+  const GENERIC_FORGOT = 'Si hi ha un compte amb aquest correu, t\'hi hem enviat un enllaç per restablir la contrasenya.';
+  add('POST', '/api/auth/forgot', 'public', async (ctx) => {
+    const { email } = await ctx.body();
+    const e = normEmail(email);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) || e.length > 200) throw new HttpError(400, 'bad_email', 'Correu electrònic no vàlid');
+    if (!limiter.check(`forgot-ip:${ctx.ip}`, 10, 3600e3) || !limiter.check(`forgot:${e}`, 3, 3600e3))
+      throw new HttpError(429, 'rate_limited', 'Massa sol·licituds. Torna-ho a provar d\'aquí a una estona.');
+    const user = await users.byEmail(e);
+    if (user) {
+      const token = await resets.create(user.id);
+      const link = `${config.publicUrl}/#/reset?token=${token}`;
+      // no s'espera l'enviament: la resposta (i el temps) és igual existeixi o no el compte
+      mailer.send({
+        to: user.email,
+        subject: 'Restableix la teva contrasenya · Casals RocRoi',
+        text: `Hola${user.name ? ' ' + user.name : ''},\n\nHas demanat restablir la contrasenya dels Casals d\'estiu de RocRoi. Obre aquest enllaç (vàlid ${resets.minutes} minuts i d\'un sol ús):\n\n${link}\n\nSi no ho has demanat tu, ignora aquest missatge: la teva contrasenya no canviarà.\n`,
+      });
+      await audit.log({ actor_id: user.id, action: 'auth.forgot_requested', ip: ctx.ip });
+    }
+    ctx.json(200, { ok: true, message: GENERIC_FORGOT });
+  });
+
+  add('POST', '/api/auth/reset', 'public', async (ctx) => {
+    const { token, password } = await ctx.body();
+    if (!limiter.check(`reset-ip:${ctx.ip}`, 20, 3600e3)) throw new HttpError(429, 'rate_limited', 'Massa intents. Torna-ho a provar més tard.');
+    if (typeof password !== 'string' || password.length < 10 || password.length > 200)
+      throw new HttpError(400, 'weak_password', 'La contrasenya ha de tenir com a mínim 10 caràcters');
+    const userId = await resets.consume(token);
+    const user = userId ? await users.byId(userId) : null;
+    if (!user) throw new HttpError(400, 'bad_token', 'L\'enllaç no és vàlid o ha caducat. Demana\'n un de nou.');
+    const hash = await hashPassword(password);
+    await users.patch(user.id, (u) => {
+      u.password_hash = hash;
+    });
+    await sessions.destroyAllForUser(user.id); // tanca totes les sessions obertes
+    await audit.log({ actor_id: user.id, action: 'auth.password_reset', ip: ctx.ip });
+    mailer.send({ to: user.email, subject: 'S\'ha canviat la teva contrasenya · Casals RocRoi', text: 'La contrasenya del teu compte dels Casals RocRoi s\'acaba de canviar. Si no has estat tu, demana\'n una de nova immediatament i contacta amb l\'organització.\n' });
+    ctx.json(200, { ok: true });
   });
 
   add('POST', '/api/auth/logout', 'public', async (ctx) => {
@@ -329,8 +370,13 @@ export function buildRoutes(d) {
     ctx.json(200, { tariffs: t });
   });
 
+  add('POST', '/api/admin/mail/test', 'admin', async (ctx) => {
+    const ok = await mailer.send({ to: ctx.user.email, subject: 'Prova de correu · Casals RocRoi', text: 'Si llegeixes això, el servei de correu funciona correctament.\n' });
+    ctx.json(200, { ok, configured: mailer.configured, to: ctx.user.email });
+  });
+
   add('GET', '/api/admin/settings', 'admin', async (ctx) => {
-    ctx.json(200, { settings: settings.current(), missing_fiscal: settings.missingFiscal() });
+    ctx.json(200, { settings: settings.current(), missing_fiscal: settings.missingFiscal(), mail_configured: mailer.configured });
   });
 
   add('PUT', '/api/admin/settings', 'admin', async (ctx) => {

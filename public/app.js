@@ -687,7 +687,47 @@ function authView(mode) {
   mount(layout(h('div', { class: 'card auth-card' },
     h('h1', {}, mode === 'register' ? 'Crea el teu compte' : 'Inicia sessió'), form,
     oauth.length ? h('div', { class: 'row', style: '' }, h('p', { class: 'muted small' }, 'o bé'), oauth) : null,
+    mode === 'login' ? h('p', { class: 'small' }, h('a', { href: '#/forgot' }, 'Has oblidat la contrasenya?')) : null,
     h('p', { class: 'small' }, mode === 'register' ? ['Ja tens compte? ', h('a', { href: '#/login' }, 'Entra')] : ['Primer cop? ', h('a', { href: '#/register' }, 'Crea un compte')]))));
+}
+
+function forgotView() {
+  const email = h('input', { type: 'email', required: true, autocomplete: 'email', value: '' });
+  const msg = h('div', { class: 'note info', hidden: true });
+  const err = h('div', { class: 'errmsg' });
+  const form = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    try {
+      const r = await api('POST', '/api/auth/forgot', { email: email.value });
+      msg.textContent = r.message;
+      msg.hidden = false;
+    } catch (x) { err.textContent = x.message; }
+  } }, h('label', { class: 'field' }, 'Correu electrònic del teu compte', email), err, msg, h('button', { type: 'submit' }, 'Envia\'m l\'enllaç'));
+  mount(layout(h('div', { class: 'card auth-card' }, h('h1', {}, 'Recupera la contrasenya'),
+    h('p', { class: 'muted' }, 'T\'enviarem un enllaç per triar una contrasenya nova. Si el compte el vas crear amb Google o Facebook, també hi pots posar una contrasenya.'),
+    form, h('p', { class: 'small' }, h('a', { href: '#/login' }, '← Torna a l\'inici de sessió')))));
+}
+
+function resetView(token) {
+  const pass = h('input', { type: 'password', required: true, minlength: 10, autocomplete: 'new-password' });
+  const pass2 = h('input', { type: 'password', required: true, minlength: 10, autocomplete: 'new-password' });
+  const err = h('div', { class: 'errmsg' });
+  const form = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    if (pass.value !== pass2.value) { err.textContent = 'Les dues contrasenyes no coincideixen'; return; }
+    try {
+      await api('POST', '/api/auth/reset', { token, password: pass.value });
+      state.user = null;
+      toast('Contrasenya canviada. Ja pots iniciar sessió.');
+      go('#/login');
+    } catch (x) { err.textContent = x.message; }
+  } },
+    h('label', { class: 'field' }, 'Contrasenya nova', pass, h('div', { class: 'hint' }, 'Mínim 10 caràcters.')),
+    h('label', { class: 'field' }, 'Repeteix la contrasenya', pass2), err, h('button', { type: 'submit' }, 'Desa la contrasenya'));
+  mount(layout(h('div', { class: 'card auth-card' }, h('h1', {}, 'Contrasenya nova'),
+    token ? form : h('div', { class: 'note bad' }, 'Falta l\'enllaç de recuperació. ', h('a', { href: '#/forgot' }, 'Demana\'n un de nou')))));
 }
 
 // ---------------------------------------------------------------- administració: llista
@@ -838,7 +878,7 @@ async function adminDetailView(id) {
 }
 
 async function tariffsView() {
-  const [{ tariffs: t0 }, { settings: s0, missing_fiscal }] = await Promise.all([api('GET', '/api/admin/tariffs'), api('GET', '/api/admin/settings')]);
+  const [{ tariffs: t0 }, { settings: s0, missing_fiscal, mail_configured }] = await Promise.all([api('GET', '/api/admin/tariffs'), api('GET', '/api/admin/settings')]);
   const t = structuredClone(t0);
   const org = { ...s0.org };
   const numIn = (get, set, w) => h('input', { type: 'number', min: '0', step: '0.01', value: get() ?? '', class: 'pricein', oninput: (e) => set(e.target.value) });
@@ -883,7 +923,10 @@ async function tariffsView() {
       orgField('payment_instructions', 'Instruccions de pagament per a les famílies', { area: true }),
       orgField('tax_note', 'Nota fiscal / IVA (peu dels documents)', { area: true, hint: 'P. ex. "Operació exempta d\'IVA segons l\'art. 20…". Confirmar amb la gestoria.' }),
       orgField('footer', 'Peu de pàgina addicional', { area: true }),
-      h('button', { onclick: saveOrg }, 'Desa les dades')))));
+      h('button', { onclick: saveOrg }, 'Desa les dades')),
+    h('div', { class: 'card' }, h('h2', {}, 'Servei de correu'),
+      h('p', { class: 'muted' }, mail_configured ? 'SMTP configurat. Es fa servir per a la recuperació de contrasenya.' : 'SMTP no configurat (variables SMTP_* al fitxer .env). Sense correu, les famílies no poden recuperar la contrasenya.'),
+      h('button', { class: 'secondary', onclick: async () => { try { const r = await api('POST', '/api/admin/mail/test', {}); toast(r.ok ? `Correu de prova enviat a ${r.to}` : 'No s\'ha pogut enviar (mira el log del servidor)', !r.ok); } catch (e) { toast(e.message, true); } } }, 'Envia un correu de prova al meu correu')))));
 }
 
 async function auditView() {
@@ -907,6 +950,8 @@ async function render() {
   const [path, qs] = (location.hash.slice(1) || '/').split('?');
   const params = new URLSearchParams(qs ?? '');
   try {
+    if (path === '/forgot') return forgotView();
+    if (path === '/reset') return resetView(params.get('token') ?? '');
     if (!state.user && !['/login', '/register'].includes(path)) return go('#/login');
     if (state.user && ['/login', '/register'].includes(path)) return go(state.user.role === 'admin' ? '#/admin' : '#/');
     if (path === '/login') return authView('login');
