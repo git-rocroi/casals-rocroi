@@ -88,13 +88,30 @@ function layout(content, { wide = false } = {}) {
   const u = state.user;
   const links = !u ? [] : u.role === 'admin' ? [['#/admin', 'Inscripcions'], ['#/admin/tarifes', 'Tarifes i configuració'], ['#/admin/audit', 'Auditoria']] : [['#/', 'Les meves inscripcions'], ['#/account', 'El meu compte']];
   const hash = location.hash || '#/';
+  const hero = !u && /^#\/(login|register|forgot|reset)/.test(hash)
+    ? h('section', { class: 'hero' }, h('span', { class: 'tag' }, 'Inscripcions obertes'), h('h1', {}, 'Casals d\'estiu RocRoi'), h('p', {}, 'Natura, aventura i diversió. Inscriu-te en pocs passos.'))
+    : null;
   return h('div', {},
     h('header', { class: 'top' },
-      h('a', { class: 'brand', href: u?.role === 'admin' ? '#/admin' : '#/' }, '☀ Casals d\'estiu · RocRoi'),
+      h('a', { class: 'brand', href: u?.role === 'admin' ? '#/admin' : '#/' }, brandLogo(), 'Casals d\'estiu · RocRoi'),
       h('nav', {}, links.map(([href, label]) => h('a', { href, class: hash === href || (href !== '#/' && hash.startsWith(href)) ? 'active' : '' }, label))),
       u && h('span', { class: 'who' }, u.email, u.role === 'admin' ? ' (admin)' : ''),
       u && h('button', { class: 'secondary small', onclick: logout }, 'Surt')),
+    hero,
     h('main', { class: wide ? 'wide' : '' }, content));
+}
+// Logo opcional: si existeix public/brand/logo.svg (o logo.png) es mostra davant del text.
+function brandLogo() {
+  const img = h('img', { class: 'logo', alt: '', hidden: true });
+  const tryNext = (srcs) => {
+    if (!srcs.length) return;
+    const probe = new Image();
+    probe.onload = () => { img.src = srcs[0]; img.hidden = false; };
+    probe.onerror = () => tryNext(srcs.slice(1));
+    probe.src = srcs[0];
+  };
+  tryNext(['/brand/logo.svg', '/brand/logo.png']);
+  return img;
 }
 async function logout() {
   try { await api('POST', '/api/auth/logout', {}); } catch { /* ja no hi ha sessió */ }

@@ -1,0 +1,3 @@
+Posa aquí el logo de RocRoi com a "logo.svg" (preferit) o "logo.png" (alçada recomanada: 80 px o més).
+Es mostrarà automàticament a la capçalera. Si no n'hi ha cap, només es veu el text.
+Els colors i tipografies es canvien a public/theme.css (variables :root).

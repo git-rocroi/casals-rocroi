@@ -105,3 +105,7 @@ L'admin pot anul·lar un pressupost (desbloqueja setmanes i tarifa) mentre no hi
 - Flux: "Has oblidat la contrasenya?" (`#/forgot`) → correu amb enllaç `#/reset?token=…` (vàlid `RESET_TOKEN_MINUTES`, per defecte 60, **un sol ús**; un enllaç nou invalida l'anterior) → nova contrasenya (mín. 10 caràcters).
 - Seguretat: la resposta és idèntica si el compte existeix o no; només es desa el hash del token; límit de sol·licituds per IP i per correu; en canviar la contrasenya es tanquen totes les sessions obertes i s'envia un avís al correu; tot queda a l'auditoria. També serveix per posar contrasenya a comptes creats amb Google/Facebook.
 - A "Tarifes i configuració" l'admin té el botó **Envia un correu de prova** per comprovar l'SMTP.
+
+## Aspecte (tema)
+
+Tot l'aspecte visual (colors, tipografia, arrodoniments, capçalera, bàner d'inici de sessió) és a `public/theme.css`, amb variables al `:root`. El logo es posa a `public/brand/logo.svg` (o `logo.png`) i es mostra sol a la capçalera. La paleta actual és provisional: cal ajustar-la a la identitat real de rocroi.com.
