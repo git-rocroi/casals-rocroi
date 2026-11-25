@@ -3,7 +3,9 @@ import { createPdf, PAGE, wrap, textWidth } from './pdf.js';
 const M = 50; // marge
 const RIGHT = PAGE.w - M;
 const GREY = [100, 110, 120];
-const BRAND = [11, 110, 153];
+const BRAND = [0, 0, 0];
+const RED = [243, 0, 0];
+const YELLOW = [252, 223, 0];
 
 export function fmtEur(n) {
   const v = Number(n) || 0;
@@ -25,7 +27,8 @@ function layout(kind, number, meta, org, { title }) {
   };
 
   // capçalera
-  pdf.rect(0, 0, PAGE.w, 8, { fill: BRAND });
+  pdf.rect(0, 0, PAGE.w / 2, 8, { fill: RED });
+  pdf.rect(PAGE.w / 2, 0, PAGE.w / 2, 8, { fill: YELLOW });
   pdf.text(M, 52, org.name || 'Casals', { size: 17, bold: true, color: BRAND });
   let oy = 67;
   for (const l of [org.legal_name, org.nif ? `NIF: ${org.nif}` : '', fullName(org.address, org.city && `· ${org.city}`), [org.phone, org.email].filter(Boolean).join(' · ')].filter(Boolean)) {
@@ -64,7 +67,7 @@ function layout(kind, number, meta, org, { title }) {
     },
     tableHeader(cols) {
       ensure(30);
-      pdf.rect(M, y - 11, RIGHT - M, 18, { fill: [236, 242, 246] });
+      pdf.rect(M, y - 11, RIGHT - M, 18, { fill: [242, 242, 238] });
       for (const c of cols) pdf.text(c.x, y + 1, c.label, { size: 8.5, bold: true, align: c.align });
       y += 20;
     },
@@ -99,7 +102,7 @@ function linesTable(doc, lines, eco) {
   if (eco.descompte > 0) row(`Descompte ${eco.dte_percentatge}%${eco.dte_origen === 'monoparental' ? ' (família monoparental)' : ''}`, '', -eco.descompte);
   doc.ensure(40);
   pdf.rect(M + 250, doc.y - 4, RIGHT - M - 250, 26, { fill: BRAND });
-  pdf.text(M + 262, doc.y + 13, 'TOTAL', { size: 11, bold: true, color: [255, 255, 255] });
+  pdf.text(M + 262, doc.y + 13, 'TOTAL', { size: 11, bold: true, color: YELLOW });
   pdf.text(RIGHT - 8, doc.y + 13, fmtEur(eco.valor_total), { size: 12, bold: true, color: [255, 255, 255], align: 'right' });
   doc.y += 40;
 }

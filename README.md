@@ -108,4 +108,4 @@ L'admin pot anul·lar un pressupost (desbloqueja setmanes i tarifa) mentre no hi
 
 ## Aspecte (tema)
 
-Tot l'aspecte visual (colors, tipografia, arrodoniments, capçalera, bàner d'inici de sessió) és a `public/theme.css`, amb variables al `:root`. El logo es posa a `public/brand/logo.svg` (o `logo.png`) i es mostra sol a la capçalera. La paleta actual és provisional: cal ajustar-la a la identitat real de rocroi.com.
+Tot l'aspecte visual (colors, tipografia, arrodoniments, capçalera, bàner d'inici de sessió) és a `public/theme.css`, amb variables al `:root`. Identitat RocRoi: logo a `public/brand/logo.svg` (o `logo.png`), tipografies Barlow / Barlow Condensed a `public/brand/fonts/`, botons CTA en groc rgb(247,227,37) amb text negre, i franja vermella/groga del logo. Els PDF de pressupost i rebut segueixen els mateixos colors.

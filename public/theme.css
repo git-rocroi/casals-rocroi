@@ -1,58 +1,91 @@
 /* ============================================================
-   TEMA / IDENTITAT GRÀFICA — és l'únic fitxer a tocar per canviar l'aspecte.
-   Paleta provisional d'aventura i natura. Per ajustar-la a rocroi.com:
-   canvia els colors (--brand, --accent...) i posa el logo a public/brand/logo.svg (o logo.png).
+   TEMA / IDENTITAT GRÀFICA RocRoi — és l'únic fitxer a tocar per canviar l'aspecte.
+   Colors: negre / blanc, groc CTA rgb(247,227,37), vermell i groc del logo.
+   Tipografia: Barlow (text) i Barlow Condensed (títols), a public/brand/fonts/.
+   Logo: public/brand/logo.svg
    ============================================================ */
+@font-face { font-family: "Barlow"; font-weight: 400; font-style: normal; src: url("/brand/fonts/Barlow-Regular.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Barlow"; font-weight: 400; font-style: italic; src: url("/brand/fonts/Barlow-Italic.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Barlow"; font-weight: 700; font-style: normal; src: url("/brand/fonts/Barlow-Bold.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Barlow Condensed"; font-weight: 300; font-style: normal; src: url("/brand/fonts/BarlowCondensed-Light.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-style: normal; src: url("/brand/fonts/BarlowCondensed-Bold.ttf") format("truetype"); font-display: swap; }
+
 :root {
-  /* colors de marca */
-  --brand: #1d5c4a;          /* verd pi: capçalera, botons, enllaços */
-  --brand-dark: #123f33;
-  --accent: #f08a00;         /* taronja aventura: crida a l'acció */
-  --accent-dark: #c96f00;
-  --on-accent: #1b1300;
-  --on-brand-soft: #dcefe7;
-  /* base */
-  --bg: #f6f4ee;
+  --brand: #000000;
+  --brand-dark: #1a1a1a;
+  --cta: rgb(247, 227, 37);       /* fons de botons (CTA) i ressaltats */
+  --cta-dark: #e3cf12;
+  --on-cta: #000000;
+  --accent: rgb(247, 227, 37);
+  --accent-dark: #e3cf12;
+  --on-accent: #000000;
+  --logo-red: #f30000;
+  --logo-yellow: #fcdf00;
+  --on-brand-soft: #ffffff;
+  --bg: #f4f4f2;
   --card: #ffffff;
-  --ink: #1b2a25;
-  --muted: #5d6b65;
-  --line: #e0ddd2;
-  --line-strong: #b9c4bd;
-  --tint: #eaf1ec;
-  --tint-2: #f4f8f5;
-  --focus: rgba(29, 92, 74, .3);
-  /* estats */
+  --ink: #000000;
+  --muted: #5a5a5a;
+  --line: #e2e2de;
+  --line-strong: #a8a8a2;
+  --tint: #f2f2ee;
+  --tint-2: #f9f9f6;
+  --focus: rgba(0, 0, 0, .28);
   --ok: #1b7a46; --ok-bg: #e2f3e8;
-  --warn: #a15f00;
+  --warn: #8a5400;
   --bad: #c0392b; --bad-dark: #962d22;
-  --note-warn-bg: #fff6e0; --note-warn-line: #efd596;
-  /* forma i tipografia */
-  --radius: 14px;
-  --radius-btn: 999px;
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-head: "Arial Black", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --note-warn-bg: #fff9d6; --note-warn-line: #ebd94d;
+  --radius: 8px;
+  --radius-btn: 6px;
+  --font: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-head: "Barlow Condensed", "Barlow", system-ui, sans-serif;
 }
+body { font-size: 17px; }
+h1, h2, h3 { text-transform: uppercase; letter-spacing: .01em; font-weight: 700; }
+h1 { font-size: 2rem; } h2 { font-size: 1.45rem; } h3 { font-size: 1.2rem; }
+a { color: var(--ink); text-decoration-color: var(--logo-red); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 
-/* capçalera */
-header.top { background: var(--brand); border-bottom: 5px solid var(--accent); padding: .6rem 1.4rem; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
-header.top .brand { display: inline-flex; align-items: center; gap: .6rem; font-family: var(--font-head); font-weight: 800; text-transform: uppercase; letter-spacing: .04em; font-size: 1rem; }
-header.top .brand img.logo { height: 38px; width: auto; display: block; }
-header.top nav a { border-radius: 999px; font-weight: 600; }
+/* botons: CTA groc amb text negre */
+button, .btn { background: var(--cta); border-color: var(--cta); color: var(--on-cta); text-transform: uppercase; letter-spacing: .03em; font-weight: 700; }
+button:hover, .btn:hover { background: var(--cta-dark); border-color: var(--cta-dark); }
+button.secondary, .btn.secondary { background: #fff; color: #000; border-color: #000; }
+button.secondary:hover, .btn.secondary:hover { background: var(--tint); }
+button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+button.danger:hover { background: var(--bad-dark); border-color: var(--bad-dark); }
+button.accent { background: var(--cta); border-color: var(--cta); color: var(--on-cta); }
+.link, .link:hover { background: none; border: none; color: var(--ink); text-transform: none; letter-spacing: 0; font-weight: 600; text-decoration: underline; text-decoration-color: var(--logo-red); }
+input:focus, select:focus, textarea:focus, button:focus-visible { outline: 3px solid var(--focus); border-color: #000; }
+.steps button { text-transform: none; letter-spacing: 0; font-weight: 600; background: #fff; color: #000; border-color: var(--line-strong); }
+.steps button.active { background: #000; color: #fff; border-color: #000; box-shadow: 0 3px 0 var(--cta); }
+.steps button.has-err { color: var(--bad); border-color: var(--bad); }
+.steps button.active.has-err { background: var(--bad); color: #fff; }
+.econ .pend { color: var(--bad); }
+.weeks label:hover { background: var(--note-warn-bg); }
 
-/* targetes i botons */
-.card { box-shadow: 0 1px 2px rgba(20, 40, 30, .05), 0 6px 18px rgba(20, 40, 30, .05); }
-.steps button { border-radius: 999px; }
-.steps button.active { box-shadow: 0 2px 0 var(--accent); }
-table.grid th { text-transform: uppercase; font-size: .74rem; letter-spacing: .05em; color: var(--brand-dark); }
-.chip { border-radius: 999px; }
+/* capçalera: blanca amb el logo i la franja vermella/groga */
+header.top { background: #fff; color: #000; border-bottom: 0; box-shadow: 0 1px 0 var(--line); position: relative; padding: .6rem 1.4rem .75rem; }
+header.top::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: linear-gradient(90deg, var(--logo-red) 50%, var(--logo-yellow) 50%); }
+header.top .brand { color: #000; display: inline-flex; align-items: center; gap: .7rem; font-family: var(--font-head); font-weight: 700; text-transform: uppercase; letter-spacing: .03em; font-size: 1.05rem; text-decoration: none; }
+header.top .brand img.logo { height: 34px; width: auto; display: block; }
+header.top .brand img.logo[hidden] { display: none; }
+header.top nav a { color: #000; font-weight: 600; border-radius: 4px; text-decoration: none; }
+header.top nav a:hover { background: var(--tint); color: #000; }
+header.top nav a.active { background: var(--cta); color: #000; }
+header.top .who { color: var(--muted); }
+header.top button.secondary { background: #fff; color: #000; border-color: #000; }
+header.top button.secondary:hover { background: var(--tint); }
 
-/* pàgines d'accés: bàner d'aventura */
-.hero { background: linear-gradient(135deg, var(--brand-dark), var(--brand) 55%, #2f7d63); color: #fff; padding: 2.4rem 1.4rem 4.2rem; text-align: center; position: relative; overflow: hidden; }
+.card { box-shadow: 0 1px 2px rgba(0,0,0,.05); border-color: var(--line); }
+table.grid th { text-transform: uppercase; font-size: .76rem; letter-spacing: .06em; color: #000; background: var(--tint); }
+.chip { border-radius: 4px; }
+
+/* bàner de les pàgines d'accés */
+.hero { background: #000; color: #fff; padding: 2.6rem 1.4rem 4.4rem; text-align: center; position: relative; overflow: hidden; }
+.hero::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 5px; background: linear-gradient(90deg, var(--logo-red) 50%, var(--logo-yellow) 50%); }
 .hero::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 46px; background: var(--bg);
   clip-path: polygon(0 100%, 0 70%, 12% 38%, 22% 62%, 36% 20%, 50% 58%, 63% 28%, 78% 64%, 90% 34%, 100% 60%, 100% 100%); }
-.hero h1 { color: #fff; text-transform: uppercase; letter-spacing: .02em; font-size: 1.9rem; margin: 0 0 .3rem; }
-.hero p { margin: 0; opacity: .92; }
-.hero .tag { display: inline-block; background: var(--accent); color: var(--on-accent); font-weight: 800; border-radius: 999px; padding: .15rem .8rem; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; margin-bottom: .7rem; }
+.hero h1 { color: #fff; font-size: 2.6rem; margin: 0 0 .2rem; line-height: 1.05; }
+.hero p { margin: 0; opacity: .9; font-size: 1.1rem; }
+.hero .tag { display: inline-block; background: var(--cta); color: #000; font-family: var(--font-head); font-weight: 700; border-radius: 4px; padding: .1rem .8rem; font-size: .95rem; text-transform: uppercase; letter-spacing: .08em; margin-bottom: .8rem; }
 .hero + main .auth-card { margin-top: -2.2rem; position: relative; z-index: 1; }
-@media (max-width: 640px) { .hero h1 { font-size: 1.4rem; } }
-header.top .brand img.logo[hidden] { display: none; }
+@media (max-width: 640px) { .hero h1 { font-size: 1.9rem; } }

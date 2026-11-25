@@ -87,14 +87,15 @@ const go = (hash) => {
 function layout(content, { wide = false } = {}) {
   const u = state.user;
   const links = !u ? [] : u.role === 'admin' ? [['#/admin', 'Inscripcions'], ['#/admin/tarifes', 'Tarifes i configuració'], ['#/admin/audit', 'Auditoria']] : [['#/', 'Les meves inscripcions'], ['#/account', 'El meu compte']];
-  const hash = location.hash || '#/';
+  const hash = (location.hash || '#/').split('?')[0];
+  const activeHref = links.map(([href]) => href).filter((href) => hash === href || (href !== '#/' && hash.startsWith(href + '/'))).sort((x, y) => y.length - x.length)[0] ?? (hash.startsWith('#/i/') ? '#/' : null);
   const hero = !u && /^#\/(login|register|forgot|reset)/.test(hash)
     ? h('section', { class: 'hero' }, h('span', { class: 'tag' }, 'Inscripcions obertes'), h('h1', {}, 'Casals d\'estiu RocRoi'), h('p', {}, 'Natura, aventura i diversió. Inscriu-te en pocs passos.'))
     : null;
   return h('div', {},
     h('header', { class: 'top' },
-      h('a', { class: 'brand', href: u?.role === 'admin' ? '#/admin' : '#/' }, brandLogo(), 'Casals d\'estiu · RocRoi'),
-      h('nav', {}, links.map(([href, label]) => h('a', { href, class: hash === href || (href !== '#/' && hash.startsWith(href)) ? 'active' : '' }, label))),
+      h('a', { class: 'brand', href: u?.role === 'admin' ? '#/admin' : '#/' }, brandLogo(), 'Casals d\'estiu'),
+      h('nav', {}, links.map(([href, label]) => h('a', { href, class: href === activeHref ? 'active' : '' }, label))),
       u && h('span', { class: 'who' }, u.email, u.role === 'admin' ? ' (admin)' : ''),
       u && h('button', { class: 'secondary small', onclick: logout }, 'Surt')),
     hero,
