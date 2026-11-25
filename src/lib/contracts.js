@@ -3,9 +3,10 @@ import path from 'node:path';
 import { HttpError, notFound } from './http.js';
 import { computeEconomy, acceptedQuote, round2 } from './pricing.js';
 import { validateCalendar } from './schema.js';
-import { renderQuote, renderReceipt, fmtEur } from './documents.js';
+import { renderQuote, renderInvoice, fmtEur } from './documents.js';
 
 const MAX_QUOTES = 30;
+const FISCAL_NAMES = { legal_name: 'raó social', nif: 'NIF', address: 'adreça' };
 const DOC_NAMES = { identitat_infant: "document d'identitat", cat_salut: 'CatSalut', autoritzacio: "fitxa d'autorització", monoparental: 'document monoparental', fitxa_salut: 'fitxa de salut' };
 
 export const newContract = () => ({ quotes: [], locked_tier: null, alta: { confirmed: false }, receipt: null });
@@ -19,11 +20,11 @@ export function contractStatus(rec, eco) {
 }
 
 /**
- * Pressupost -> compra -> pagament -> alta -> rebut.
+ * Pressupost -> compra -> pagament -> alta -> factura (internament, camp "receipt").
  *  emes        : generat per la família (preu orientatiu amb la tarifa vigent)
  *  acceptat    : "compra": la tarifa i la part bruta del preu queden FIXADES; les setmanes es bloquegen
  *  (pagaments) : els registra l'admin quan arriben (transferència/Bizum; la passarel·la de targeta s'hi pot connectar després)
- *  alta + rebut: l'admin confirma l'alta (pagat del tot + documents obligatoris validats) i s'emet el rebut numerat
+ *  alta + factura: l'admin confirma l'alta (pagat del tot + documents obligatoris validats + dades fiscals de l'organització) i s'emet la factura numerada F-{any}-NNNN
  */
 export function createContracts({ store, catalog, insc, settings, today }) {
   const { mutate, get, docState, requiredDocs, docsComplete, economy } = insc.internals;
@@ -108,7 +109,7 @@ export function createContracts({ store, catalog, insc, settings, today }) {
     admin(actor);
     return mutate(id, actor, async (rec) => {
       const c = ensure(rec);
-      if (c.receipt) throw new HttpError(409, 'has_receipt', "Ja s'ha emès el rebut: no es pot anul·lar el pressupost.");
+      if (c.receipt) throw new HttpError(409, 'has_receipt', "Ja s'ha emès la factura: no es pot anul·lar el pressupost.");
       let n = 0;
       for (const q of c.quotes)
         if (q.status === 'emes' || q.status === 'acceptat') {
@@ -128,15 +129,17 @@ export function createContracts({ store, catalog, insc, settings, today }) {
       const c = ensure(rec);
       const acc = acceptedQuote(rec);
       if (!acc) throw new HttpError(409, 'no_quote', "La família encara no ha acceptat cap pressupost.");
-      if (c.receipt) throw new HttpError(409, 'has_receipt', "Ja s'ha emès el rebut d'aquesta inscripció.");
+      if (c.receipt) throw new HttpError(409, 'has_receipt', "Ja s'ha emès la factura d'aquesta inscripció.");
       const eco = economy(rec, dec);
       const reasons = [];
+      const nofiscal = settings.missingInvoice();
+      if (nofiscal.length) reasons.push(`falten dades fiscals de l'organització (${nofiscal.map((k) => FISCAL_NAMES[k]).join(', ')}) a Tarifes i configuració`);
       if (eco.valor_total <= 0 || eco.pendent_de_pagament > 0) reasons.push(`falta cobrar ${fmtEur(Math.max(0, eco.pendent_de_pagament))}`);
       const st = docState(rec);
       const bad = requiredDocs(rec).filter((k) => st[k] !== 'validat');
       if (bad.length) reasons.push(`documents pendents de validar: ${bad.map((k) => DOC_NAMES[k] ?? k).join(', ')}`);
       if (reasons.length) throw new HttpError(409, 'not_ready_alta', `No es pot confirmar l'alta: ${reasons.join('; ')}.`, { reasons });
-      const receipt = { number: await nextNumber('R', 'receipt'), issued_at: new Date().toISOString(), issued_by: actor.id, quote_number: acc.number, total: eco.valor_total };
+      const receipt = { number: await nextNumber('F', 'receipt'), issued_at: new Date().toISOString(), issued_by: actor.id, quote_number: acc.number, total: eco.valor_total, issuer: structuredClone(settings.current().org) };
       c.receipt = receipt;
       c.alta = { confirmed: true, at: receipt.issued_at, by: actor.id };
       return receipt;
@@ -155,7 +158,7 @@ export function createContracts({ store, catalog, insc, settings, today }) {
     const receipt = rec.contract?.receipt;
     const quote = acceptedQuote(rec);
     if (!receipt || !quote) throw notFound();
-    return { buf: renderReceipt({ receipt, quote, rec, payments: dec.pagaments, org: settings.current().org }), filename: `rebut-${receipt.number}.pdf`, receipt, rec };
+    return { buf: renderInvoice({ receipt, quote, rec, client_nif: dec.psens?.tutor_nif ?? '', payments: dec.pagaments, org: receipt.issuer ?? settings.current().org }), filename: `factura-${receipt.number}.pdf`, receipt, rec };
   }
 
   return { generateQuote, acceptQuote, cancelQuote, confirmAlta, quotePdf, receiptPdf, readiness };

@@ -537,7 +537,7 @@ const uploadAll = async (t, id, validate = false) => {
   }
 };
 
-test('contractació: bloquejada fins a tenir dades enviades i documents; pressupost -> acceptació -> pagament -> alta -> rebut', async () => {
+test('contractació: bloquejada fins a tenir dades enviades i documents; pressupost -> acceptació -> pagament -> alta -> factura', async () => {
   const { t, id } = await readyFamily('contracte@test.cat');
   let ins = (await t.call('GET', `/api/inscriptions/${id}`)).data.inscription;
   assert.equal(ins.contract.status, 'sense_pressupost');
@@ -599,13 +599,19 @@ test('contractació: bloquejada fins a tenir dades enviades i documents; pressup
   await adminJar.call('PATCH', `/api/inscriptions/${id}`, { pagaments: [{ numero_pagament: 1, import: 369, data_pagament: '2026-05-01', metode_pagament: 'Transferència' }] });
   assert.equal((await adminJar.call('POST', `/api/admin/inscriptions/${id}/alta`, {})).data.error.code, 'not_ready_alta'); // falten validar documents
   await uploadAll(t, id, true);
+  // sense dades fiscals de l'organització no es pot emetre la factura
+  const nofis = await adminJar.call('POST', `/api/admin/inscriptions/${id}/alta`, {});
+  assert.equal(nofis.status, 409);
+  assert.match(nofis.data.error.message, /dades fiscals/);
+  assert.equal((await adminJar.call('PUT', '/api/admin/settings', { org: { legal_name: 'RocRoi SL', nif: 'B12345678', address: 'C/ Mar 1, Vilanova', vat_percent: 0, tax_note: 'Operació exempta d\'IVA' } })).status, 200);
   const alta = await adminJar.call('POST', `/api/admin/inscriptions/${id}/alta`, {});
   assert.equal(alta.status, 200, JSON.stringify(alta.data));
-  assert.match(alta.data.receipt.number, /^R-2026-\d{4}$/);
+  assert.match(alta.data.receipt.number, /^F-2026-\d{4}$/);
   assert.equal(alta.data.inscription.contract.status, 'rebut_emes');
   const rec = await t.call('GET', `/api/inscriptions/${id}/receipt.pdf`);
   assert.equal(rec.status, 200);
   assert.equal(rec.data.subarray(0, 5).toString(), '%PDF-');
+  assert.match(rec.headers.get('content-disposition'), /factura-F-2026-\d{4}\.pdf/);
   // no es pot emetre dues vegades ni anul·lar després del rebut
   assert.equal((await adminJar.call('POST', `/api/admin/inscriptions/${id}/alta`, {})).status, 409);
   assert.equal((await adminJar.call('POST', `/api/admin/inscriptions/${id}/quotes/cancel`, {})).status, 409);
@@ -632,6 +638,8 @@ test('contractació: l\'admin pot anul·lar el pressupost i es desbloqueja el ca
   assert.equal(s.data.settings.org.iban, 'ES9121000418450200051332');
   assert.deepEqual(s.data.missing_fiscal, []);
   assert.equal((await adminJar.call('PUT', '/api/admin/settings', { org: { iban: 'xx' } })).status, 422);
+  assert.equal((await adminJar.call('PUT', '/api/admin/settings', { org: { vat_percent: 99 } })).status, 422);
+  assert.equal((await adminJar.call('PUT', '/api/admin/settings', { org: { vat_percent: '21' } })).data.settings.org.vat_percent, 21);
 });
 
 test('preus editables per l\'admin: tarifes, dinar, monoparental i dates', async () => {

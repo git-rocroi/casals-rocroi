@@ -585,7 +585,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       ['docs_completa', ({ s }) => yn(s.docs_completa)],
       ['estat_contractacio', ({ s }) => s.contract_status],
       ['num_pressupost', ({ s }) => s.num_pressupost],
-      ['num_rebut', ({ s }) => s.num_rebut],
+      ['num_factura', ({ s }) => s.num_rebut],
       ['caducitat_identitat', ({ rec }) => rec.docs.identitat_infant?.expires_at],
       ['caducitat_cat_salut', ({ rec }) => rec.docs.cat_salut?.expires_at],
       ['docs_caducats', ({ s }) => s.docs_caducats.join(' | ')],

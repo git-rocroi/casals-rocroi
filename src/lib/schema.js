@@ -18,6 +18,7 @@ export const EXPIRY_MAX = '2100-12-31';
 export const CONSENT_KEYS = ['accepta_privacitat', 'accepta_salut', 'accepta_newsletter'];
 export const SENSITIVE_PARTICIPANT = [
   'dni_nie',
+  'tutor_nif', // NIF del tutor per a la factura: es desa xifrat amb la resta de dades sensibles
   'num_cat_salut',
   'te_malaltia',
   'malaltia_detall',
@@ -54,6 +55,7 @@ const participantSpec = (catalog) => [
   ['data_naixement', 'd'],
   ['talla_samarreta', 'enum', catalog.shirt_sizes],
   ['dni_nie', 's', 20],
+  ['tutor_nif', 's', 20],
   ['num_cat_salut', 's', 30],
   ['escola_i_curs', 's', 150],
   ['te_malaltia', 'b'],
@@ -174,7 +176,7 @@ export function emptyForm() {
   return {
     tutor: Object.fromEntries(TUTOR_SPEC.map(([k]) => [k, ''])),
     participant: {
-      infant_nom: '', infant_cognoms: '', data_naixement: '', talla_samarreta: '', dni_nie: '', num_cat_salut: '',
+      infant_nom: '', infant_cognoms: '', data_naixement: '', talla_samarreta: '', dni_nie: '', tutor_nif: '', num_cat_salut: '',
       escola_i_curs: '', te_malaltia: null, malaltia_detall: '', cartilla_vacunacio_dia: null, sap_nedar: null,
       apte_esport: null, ve_amb_grup: null, nom_grup: '',
     },
@@ -273,6 +275,7 @@ export function validateSubmit(form, catalog, consents, today = new Date().toISO
   const age = ageOn(p.data_naixement, firstStart);
   if (!p.data_naixement) e['participant.data_naixement'] = 'Camp obligatori';
   else if (age === null || age < 2 || age > 25) e['participant.data_naixement'] = 'Data de naixement no vàlida';
+  if (p.tutor_nif) need('participant.tutor_nif', /^[A-Za-z0-9][A-Za-z0-9 -]{4,18}[A-Za-z0-9]$/.test(p.tutor_nif), 'NIF/CIF no vàlid');
   if (p.dni_nie) need('participant.dni_nie', validDniNie(p.dni_nie), 'DNI/NIE no vàlid (revisa la lletra)');
   else if (age !== null && age >= catalog.min_age_dni_required) e['participant.dni_nie'] = `Obligatori a partir de ${catalog.min_age_dni_required} anys`;
 

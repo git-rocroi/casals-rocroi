@@ -95,8 +95,8 @@ Per inscripció, l'admin pot forçar una tarifa (camp "Tarifa") o un descompte m
 2. Pas 6 "Contractació": tria setmanes i dinar, veu el preu i **genera un pressupost** (`P-{any}-NNNN`, PDF).
 3. **Accepta i contracta**: la tarifa i el preu queden fixats (encara que després canviïn les tarifes) i les setmanes es bloquegen.
 4. Paga per transferència/Bizum (instruccions i concepte a la pantalla). L'admin registra els pagaments.
-5. L'admin **confirma l'alta** (cal tot cobrat + documents obligatoris validats): s'emet el **rebut** (`R-{any}-NNNN`, PDF).
-L'admin pot anul·lar un pressupost (desbloqueja setmanes i tarifa) mentre no hi hagi rebut. Passarel·la de targeta: s'hi pot connectar més endavant registrant el pagament automàticament com ara ho fa l'admin (punt d'extensió: `contracts.js` + pagaments).
+5. L'admin **confirma l'alta** (cal tot cobrat + documents obligatoris validats + dades fiscals de l'organització): s'emet la **factura** (`F-{any}-NNNN`, PDF) amb les dades de l'emissor congelades, NIF del client (opcional, es desa xifrat) i el desglossament d'IVA (IVA inclòs en els preus; 0 % = exempt, configurable a "Tarifes i configuració"). **Pendent de validar amb la gestoria** la numeració, l'IVA/exempció i el format abans d'usar-la oficialment.
+L'admin pot anul·lar un pressupost (desbloqueja setmanes i tarifa) mentre no hi hagi factura. Passarel·la de targeta: s'hi pot connectar més endavant registrant el pagament automàticament com ara ho fa l'admin (punt d'extensió: `contracts.js` + pagaments).
 
 ## Correu i recuperació de contrasenya
 

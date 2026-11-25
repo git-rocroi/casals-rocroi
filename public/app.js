@@ -6,7 +6,7 @@ const $app = document.getElementById('app');
 const PROVINCES = ['Àlaba', 'Albacete', 'Alacant', 'Almeria', 'Àvila', 'Badajoz', 'Illes Balears', 'Barcelona', 'Burgos', 'Càceres', 'Cadis', 'Castelló', 'Ciudad Real', 'Còrdova', 'A Corunya', 'Conca', 'Girona', 'Granada', 'Guadalajara', 'Guipúscoa', 'Huelva', 'Osca', 'Jaén', 'La Rioja', 'Las Palmas', 'Lleó', 'Lleida', 'Lugo', 'Madrid', 'Màlaga', 'Múrcia', 'Navarra', 'Ourense', 'Astúries', 'Palència', 'Pontevedra', 'Salamanca', 'Santa Cruz de Tenerife', 'Cantàbria', 'Segòvia', 'Sevilla', 'Sòria', 'Tarragona', 'Terol', 'Toledo', 'València', 'Valladolid', 'Biscaia', 'Zamora', 'Saragossa', 'Ceuta', 'Melilla', 'Fora d\'Espanya'];
 const HOW_KNOWN = ['Web de RocRoi', 'Xarxes socials', 'Amics o família', 'Escola', 'Ja hi havíem participat', 'Altres'];
 const STEPS = ['Tutor/a', 'Participant', 'Logística', 'Documents', 'Resum i enviament', 'Contractació'];
-const CONTRACT_LABEL = { sense_pressupost: ['Sense pressupost', 'grey'], pressupost_emes: ['Pressupost emès', 'warn'], pendent_pagament: ['Pendent de pagament', 'warn'], pagat: ['Pagat · pendent d\'alta', 'ok'], rebut_emes: ['Alta confirmada · rebut emès', 'ok'] };
+const CONTRACT_LABEL = { sense_pressupost: ['Sense pressupost', 'grey'], pressupost_emes: ['Pressupost emès', 'warn'], pendent_pagament: ['Pendent de pagament', 'warn'], pagat: ['Pagat · pendent d\'alta', 'ok'], rebut_emes: ['Alta confirmada · factura emesa', 'ok'] };
 const contractChip = (s) => chip(...(CONTRACT_LABEL[s] ?? [s, 'grey']));
 const STATUS_LABEL = { pendent: 'Pendent', pujat: 'Pujat', validat: 'Validat', caducat: 'Caducat' };
 const STATUS_CLASS = { pendent: 'grey', pujat: 'warn', validat: 'ok', caducat: 'bad' };
@@ -309,6 +309,7 @@ function stepTutor(ctx) {
       fText(ctx, 'tutor.adreca_ciutat', 'Ciutat', { req: true, autocomplete: 'address-level2' }),
       fText(ctx, 'tutor.adreca_codi_postal', 'Codi postal', { req: true, maxlength: 5, autocomplete: 'postal-code' }),
       fSelect(ctx, 'tutor.adreca_provincia', 'Província', PROVINCES, { req: true })),
+    fText(ctx, 'participant.tutor_nif', 'NIF / DNI del tutor (per a la factura, opcional)', { autocomplete: 'off', hint: 'Si el deixes en blanc, la factura anirà només amb el teu nom i adreça.' }),
     h('datalist', { id: datalistId }, HOW_KNOWN.map((o) => h('option', { value: o }))),
     fText(ctx, 'tutor.com_ens_has_conegut', 'Com ens has conegut?', { list: datalistId }));
 }
@@ -542,7 +543,7 @@ async function dashboardView() {
 }
 
 // ---------------------------------------------------------------- vista tutor: wizard
-const stepOfError = (p) => (p.startsWith('tutor.') ? 0 : p.startsWith('participant.') ? 1 : p.startsWith('logistics.') ? 2 : p === 'es_familia_monoparental' ? 3 : p.startsWith('calendar.') ? 5 : 4);
+const stepOfError = (p) => (p.startsWith('tutor.') ? 0 : p === 'participant.tutor_nif' ? 0 : p.startsWith('participant.') ? 1 : p.startsWith('logistics.') ? 2 : p === 'es_familia_monoparental' ? 3 : p.startsWith('calendar.') ? 5 : 4);
 
 async function wizardView(id, step) {
   const { inscription } = await api('GET', `/api/inscriptions/${id}`);
@@ -612,8 +613,8 @@ async function wizardView(id, step) {
           h('p', {}, 'Concepte: ', h('strong', {}, k.payment.concept))) : null,
         c.rec.pagaments.length ? h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['Pagament', 'Data', 'Mètode', 'Import'].map((t) => h('th', {}, t)))),
           h('tbody', {}, c.rec.pagaments.map((p) => h('tr', {}, h('td', {}, `${p.numero_pagament}º`), h('td', {}, fmtDate(p.data_pagament)), h('td', {}, p.metode_pagament), h('td', { class: 'num' }, fmtEur(p.import)))))) : null,
-        k.receipt ? h('div', { class: 'note info' }, h('strong', {}, `Alta confirmada. Rebut ${k.receipt.number}. `), h('a', { class: 'btn', href: `/api/inscriptions/${c.rec.id}/receipt.pdf` }, 'Descarrega el rebut (PDF)'))
-          : h('p', { class: 'muted small' }, 'Quan l\'organització rebi el pagament complet i validi la documentació, confirmarà l\'alta i podràs descarregar el rebut aquí.'),
+        k.receipt ? h('div', { class: 'note info' }, h('strong', {}, `Alta confirmada. Factura ${k.receipt.number}. `), h('a', { class: 'btn', href: `/api/inscriptions/${c.rec.id}/receipt.pdf` }, 'Descarrega la factura (PDF)'))
+          : h('p', { class: 'muted small' }, 'Quan l\'organització rebi el pagament complet i validi la documentació, confirmarà l\'alta i podràs descarregar la factura aquí.'),
         h('p', { class: 'muted small' }, 'Les setmanes ja no es poden modificar. Per fer-hi canvis, contacta amb l\'organització.'));
     }
 
@@ -857,8 +858,8 @@ async function adminDetailView(id) {
           h('td', {}, q.status + (q.accepted_at ? ` (${fmtDateTime(q.accepted_at)})` : '')), h('td', {}, h('a', { class: 'btn secondary small', href: `/api/inscriptions/${id}/quotes/${q.id}/pdf` }, 'PDF')))))) : h('p', { class: 'muted' }, 'La família encara no ha generat cap pressupost.'),
       h('div', { class: 'row tight' },
         k.quotes.some((q) => ['emes', 'acceptat'].includes(q.status)) && !k.receipt ? h('button', { class: 'danger small', onclick: async () => { const reason = prompt('Motiu de l\'anul·lació (opcional). Es desbloquejaran les setmanes i la tarifa.'); if (reason === null) return; await run(() => api('POST', `/api/admin/inscriptions/${id}/quotes/cancel`, { reason })); } }, 'Anul·la el pressupost') : null,
-        accepted && !k.receipt ? h('button', { class: 'accent', onclick: async () => { if (!confirm('Confirmar l\'alta i emetre el rebut? Cal que estigui tot cobrat i els documents validats.')) return; await run(() => api('POST', `/api/admin/inscriptions/${id}/alta`, {})); } }, 'Confirma l\'alta i emet el rebut') : null,
-        k.receipt ? h('a', { class: 'btn', href: `/api/inscriptions/${id}/receipt.pdf` }, `Rebut ${k.receipt.number} (PDF)`) : null),
+        accepted && !k.receipt ? h('button', { class: 'accent', onclick: async () => { if (!confirm('Confirmar l\'alta i emetre la factura? Cal que estigui tot cobrat i els documents validats.')) return; await run(() => api('POST', `/api/admin/inscriptions/${id}/alta`, {})); } }, 'Confirma l\'alta i emet la factura') : null,
+        k.receipt ? h('a', { class: 'btn', href: `/api/inscriptions/${id}/receipt.pdf` }, `Factura ${k.receipt.number} (PDF)`) : null),
       accepted && !k.receipt ? h('p', { class: 'muted small' }, 'Registra els pagaments a sota; l\'alta només es pot confirmar si queda 0 € pendent i els documents obligatoris estan validats.') : null);
   }
   function draw() {
@@ -919,7 +920,7 @@ async function tariffsView() {
   }
   mount(layout(h('div', {},
     h('h1', {}, `Tarifes ${t.year} i configuració`),
-    missing_fiscal.length ? h('div', { class: 'note bad' }, 'Falten dades fiscals imprescindibles per als pressupostos i rebuts: ', missing_fiscal.map((k) => ({ legal_name: 'raó social', nif: 'NIF', address: 'adreça', iban: 'IBAN' }[k])).join(', '), '.') : null,
+    missing_fiscal.length ? h('div', { class: 'note bad' }, 'Falten dades fiscals imprescindibles per als pressupostos i les factures: ', missing_fiscal.map((k) => ({ legal_name: 'raó social', nif: 'NIF', address: 'adreça', iban: 'IBAN' }[k])).join(', '), '.') : null,
     h('div', { class: 'card' }, h('h2', {}, 'Dates de canvi de tarifa'),
       h('p', { class: 'muted small' }, 'Cada tarifa s\'aplica fins al dia indicat (inclòs). Després s\'aplica la següent. La darrera (PVP) no caduca.'),
       h('div', { class: 'row' }, t.tiers.slice(0, -1).map((x) => h('label', { class: 'field' }, `${x.label} fins al`, h('input', { type: 'date', value: x.until, onchange: (e) => (x.until = e.target.value) })))),
@@ -933,13 +934,14 @@ async function tariffsView() {
     ...Object.entries(t.prices.tot_dia).map(([g, o]) => priceTable(`Matí + dinar + tarda (tot el dia) · ${t.groups[g].label}`, o)),
     h('div', { class: 'note info' }, 'Els preus són el total per a 1, 2, 3, 4 o 5 setmanes. Per a més de 5 setmanes es combinen blocs de 5 + la resta. Els tipus sense tarifa (p. ex. Summer Camp) queden com a "tarifa pendent".'),
     h('p', {}, h('button', { class: 'accent', onclick: saveTariffs }, 'Desa les tarifes')),
-    h('div', { class: 'card' }, h('h2', {}, 'Dades de l\'organització (pressupostos i rebuts)'),
+    h('div', { class: 'card' }, h('h2', {}, 'Dades de l\'organització (pressupostos i factures)'),
       h('div', { class: 'row' }, orgField('name', 'Nom comercial'), orgField('legal_name', 'Raó social'), orgField('nif', 'NIF')),
       h('div', { class: 'row' }, orgField('address', 'Adreça'), orgField('city', 'Codi postal i ciutat')),
       h('div', { class: 'row' }, orgField('phone', 'Telèfon'), orgField('email', 'Correu')),
       h('div', { class: 'row' }, orgField('iban', 'IBAN'), orgField('bizum', 'Bizum (telèfon)')),
       orgField('payment_instructions', 'Instruccions de pagament per a les famílies', { area: true }),
-      orgField('tax_note', 'Nota fiscal / IVA (peu dels documents)', { area: true, hint: 'P. ex. "Operació exempta d\'IVA segons l\'art. 20…". Confirmar amb la gestoria.' }),
+      h('label', { class: 'field' }, 'IVA inclòs en els preus (%)', numIn(() => org.vat_percent, (v) => (org.vat_percent = v)), h('div', { class: 'hint' }, '0 = operació exempta d\'IVA. Si és més gran, els preus s\'entenen amb IVA inclòs i la factura en mostra el desglossament. Confirma-ho amb la gestoria.')),
+      orgField('tax_note', 'Nota fiscal / IVA (peu dels documents)', { area: true, hint: 'P. ex. "Operació exempta d\'IVA segons l\'art. 20 de la Llei 37/1992". Confirmar amb la gestoria.' }),
       orgField('footer', 'Peu de pàgina addicional', { area: true }),
       h('button', { onclick: saveOrg }, 'Desa les dades')),
     h('div', { class: 'card' }, h('h2', {}, 'Servei de correu'),

@@ -12,9 +12,10 @@ export const DEFAULT_ORG = {
   iban: '',
   bizum: '',
   payment_instructions:
-    "Fes una transferència a l'IBAN indicat (o un Bizum) i escriu el número de pressupost al concepte. Quan l'organització rebi i verifiqui el pagament, confirmarà l'alta i emetrà el rebut.",
+    "Fes una transferència a l'IBAN indicat (o un Bizum) i escriu el número de pressupost al concepte. Quan l'organització rebi i verifiqui el pagament, confirmarà l'alta i emetrà la factura.",
   tax_note: '',
   footer: '',
+  vat_percent: 0, // 0 = operació exempta d'IVA; >0 = els preus inclouen aquest % d'IVA i es desglossa a la factura
 };
 const MAX = { payment_instructions: 1000, tax_note: 500, footer: 500 };
 
@@ -35,6 +36,12 @@ export function createSettings({ store }) {
     const errors = [];
     for (const k of Object.keys(DEFAULT_ORG)) {
       if (!(k in src)) continue;
+      if (k === 'vat_percent') {
+        const n = Number(String(src[k]).replace(',', '.'));
+        if (!Number.isFinite(n) || n < 0 || n > 30) errors.push("L'IVA ha de ser un percentatge entre 0 i 30");
+        else org[k] = Math.round(n * 100) / 100;
+        continue;
+      }
       let v = typeof src[k] === 'string' ? src[k].trim() : '';
       v = v.slice(0, MAX[k] ?? 200);
       if (k === 'iban') {
@@ -53,6 +60,8 @@ export function createSettings({ store }) {
 
   /** Camps imprescindibles per emetre documents amb validesa: si en falten, l'admin ho veu a la pantalla de configuració. */
   const missingFiscal = () => ['legal_name', 'nif', 'address', 'iban'].filter((k) => !cur.org[k]);
+  /** Mínim legal per emetre una factura. */
+  const missingInvoice = () => ['legal_name', 'nif', 'address'].filter((k) => !cur.org[k]);
 
-  return { load, update, current: () => cur, missingFiscal };
+  return { load, update, current: () => cur, missingFiscal, missingInvoice };
 }
