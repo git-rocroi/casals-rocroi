@@ -1,3 +1,5 @@
+import { t, LANG_OPTIONS, getLang, setLang } from './i18n.js';
+setLang(getLang());
 // SPA sense dependències. Cap innerHTML: tot el contingut dinàmic es crea amb nodes DOM (anti-XSS).
 
 const state = { user: null, catalog: null, providers: {} };
@@ -86,18 +88,20 @@ const go = (hash) => {
 // ---------------------------------------------------------------- disseny general
 function layout(content, { wide = false } = {}) {
   const u = state.user;
-  const links = !u ? [] : u.role === 'admin' ? [['#/admin', 'Inscripcions'], ['#/admin/tarifes', 'Tarifes i configuració'], ['#/admin/audit', 'Auditoria']] : [['#/', 'Les meves inscripcions'], ['#/account', 'El meu compte']];
+  const links = !u ? [] : u.role === 'admin' ? [['#/admin', t('Inscripcions')], ['#/admin/tarifes', t('Tarifes i configuració')], ['#/admin/audit', t('Auditoria')]] : [['#/', t('Les meves inscripcions')], ['#/account', 'El meu compte']];
   const hash = (location.hash || '#/').split('?')[0];
   const activeHref = links.map(([href]) => href).filter((href) => hash === href || (href !== '#/' && hash.startsWith(href + '/'))).sort((x, y) => y.length - x.length)[0] ?? (hash.startsWith('#/i/') ? '#/' : null);
   const hero = !u && /^#\/(login|register|forgot|reset)/.test(hash)
-    ? h('section', { class: 'hero' }, h('span', { class: 'tag' }, 'Inscripcions obertes'), h('h1', {}, 'Casals d\'estiu RocRoi'), h('p', {}, 'Natura, aventura i diversió. Inscriu-te en pocs passos.'))
+    ? h('section', { class: 'hero' }, h('span', { class: 'tag' }, t('Inscripcions obertes')), h('h1', {}, t('Casals d\'estiu RocRoi')), h('p', {}, t('Natura, aventura i diversió. Inscriu-te en pocs passos.')))
     : null;
   return h('div', {},
     h('header', { class: 'top' },
-      h('a', { class: 'brand', href: u?.role === 'admin' ? '#/admin' : '#/' }, brandLogo(), 'Casals d\'estiu'),
+      h('a', { class: 'brand', href: u?.role === 'admin' ? '#/admin' : '#/' }, brandLogo(), t('Casals d\'estiu')),
       h('nav', {}, links.map(([href, label]) => h('a', { href, class: href === activeHref ? 'active' : '' }, label))),
       u && h('span', { class: 'who' }, u.email, u.role === 'admin' ? ' (admin)' : ''),
-      u && h('button', { class: 'secondary small', onclick: logout }, 'Surt')),
+      h('select', { class: 'lang-sel', 'aria-label': t('Idioma'), onchange: (e) => { setLang(e.target.value); render(); } },
+        LANG_OPTIONS.map(([c, label]) => h('option', { value: c, selected: c === getLang() }, label))),
+      u && h('button', { class: 'secondary small', onclick: logout }, t('Surt'))),
     hero,
     h('main', { class: wide ? 'wide' : '' }, content));
 }
@@ -716,17 +720,17 @@ function authView(mode) {
       go(r.user.role === 'admin' ? '#/admin' : '#/');
     } catch (err) { msg.textContent = err.message; }
   } },
-    mode === 'register' ? h('label', { class: 'field' }, 'Nom', name) : null,
-    h('label', { class: 'field' }, 'Correu electrònic', email),
-    h('label', { class: 'field' }, 'Contrasenya', pass, mode === 'register' ? h('div', { class: 'hint' }, 'Mínim 10 caràcters.') : null),
+    mode === 'register' ? h('label', { class: 'field' }, t('Nom'), name) : null,
+    h('label', { class: 'field' }, t('Correu electrònic'), email),
+    h('label', { class: 'field' }, t('Contrasenya'), pass, mode === 'register' ? h('div', { class: 'hint' }, t('Mínim 10 caràcters.')) : null),
     msg,
-    h('button', { type: 'submit' }, mode === 'register' ? 'Crea el compte' : 'Entra'));
+    h('button', { type: 'submit' }, mode === 'register' ? t('Crea el compte') : t('Entra')));
   const oauth = Object.entries(state.providers).filter(([, on]) => on).map(([p]) => h('a', { class: 'btn secondary', href: `/auth/${p}` }, `Continua amb ${p === 'google' ? 'Google' : 'Facebook'}`));
   mount(layout(h('div', { class: 'card auth-card' },
-    h('h1', {}, mode === 'register' ? 'Crea el teu compte' : 'Inicia sessió'), form,
-    oauth.length ? h('div', { class: 'row', style: '' }, h('p', { class: 'muted small' }, 'o bé'), oauth) : null,
-    mode === 'login' ? h('p', { class: 'small' }, h('a', { href: '#/forgot' }, 'Has oblidat la contrasenya?')) : null,
-    h('p', { class: 'small' }, mode === 'register' ? ['Ja tens compte? ', h('a', { href: '#/login' }, 'Entra')] : ['Primer cop? ', h('a', { href: '#/register' }, 'Crea un compte')]))));
+    h('h1', {}, mode === 'register' ? t('Crea el teu compte') : t('Inicia sessió')), form,
+    oauth.length ? h('div', { class: 'row', style: '' }, h('p', { class: 'muted small' }, t('o bé')), oauth) : null,
+    mode === 'login' ? h('p', { class: 'small' }, h('a', { href: '#/forgot' }, t('Has oblidat la contrasenya?'))) : null,
+    h('p', { class: 'small' }, mode === 'register' ? ['Ja tens compte? ', h('a', { href: '#/login' }, t('Entra'))] : ['Primer cop? ', h('a', { href: '#/register' }, t('Crea un compte'))]))));
 }
 
 function forgotView() {
@@ -741,10 +745,10 @@ function forgotView() {
       msg.textContent = r.message;
       msg.hidden = false;
     } catch (x) { err.textContent = x.message; }
-  } }, h('label', { class: 'field' }, 'Correu electrònic del teu compte', email), err, msg, h('button', { type: 'submit' }, 'Envia\'m l\'enllaç'));
-  mount(layout(h('div', { class: 'card auth-card' }, h('h1', {}, 'Recupera la contrasenya'),
+  } }, h('label', { class: 'field' }, t('Correu electrònic del teu compte'), email), err, msg, h('button', { type: 'submit' }, t('Envia\'m l\'enllaç')));
+  mount(layout(h('div', { class: 'card auth-card' }, h('h1', {}, t('Recupera la contrasenya')),
     h('p', { class: 'muted' }, 'T\'enviarem un enllaç per triar una contrasenya nova. Si el compte el vas crear amb Google o Facebook, també hi pots posar una contrasenya.'),
-    form, h('p', { class: 'small' }, h('a', { href: '#/login' }, '← Torna a l\'inici de sessió')))));
+    form, h('p', { class: 'small' }, h('a', { href: '#/login' }, t('← Torna a l\'inici de sessió'))))));
 }
 
 function resetView(token) {
@@ -754,18 +758,18 @@ function resetView(token) {
   const form = h('form', { onsubmit: async (e) => {
     e.preventDefault();
     err.textContent = '';
-    if (pass.value !== pass2.value) { err.textContent = 'Les dues contrasenyes no coincideixen'; return; }
+    if (pass.value !== pass2.value) { err.textContent = t('Les dues contrasenyes no coincideixen'); return; }
     try {
       await api('POST', '/api/auth/reset', { token, password: pass.value });
       state.user = null;
-      toast('Contrasenya canviada. Ja pots iniciar sessió.');
+      toast(t('Contrasenya canviada. Ja pots iniciar sessió.'));
       go('#/login');
     } catch (x) { err.textContent = x.message; }
   } },
-    h('label', { class: 'field' }, 'Contrasenya nova', pass, h('div', { class: 'hint' }, 'Mínim 10 caràcters.')),
-    h('label', { class: 'field' }, 'Repeteix la contrasenya', pass2), err, h('button', { type: 'submit' }, 'Desa la contrasenya'));
-  mount(layout(h('div', { class: 'card auth-card' }, h('h1', {}, 'Contrasenya nova'),
-    token ? form : h('div', { class: 'note bad' }, 'Falta l\'enllaç de recuperació. ', h('a', { href: '#/forgot' }, 'Demana\'n un de nou')))));
+    h('label', { class: 'field' }, t('Contrasenya nova'), pass, h('div', { class: 'hint' }, t('Mínim 10 caràcters.'))),
+    h('label', { class: 'field' }, t('Repeteix la contrasenya'), pass2), err, h('button', { type: 'submit' }, t('Desa la contrasenya')));
+  mount(layout(h('div', { class: 'card auth-card' }, h('h1', {}, t('Contrasenya nova')),
+    token ? form : h('div', { class: 'note bad' }, t('Falta l\'enllaç de recuperació. '), h('a', { href: '#/forgot' }, t('Demana\'n un de nou'))))));
 }
 
 // ---------------------------------------------------------------- administració: llista

@@ -125,3 +125,5 @@ input.inline-date { display: inline-block; width: auto; margin: 0 0 0 .3rem; pad
 .pricein { width: 5.5rem; }
 
 details > summary { cursor: pointer; padding: .2rem 0; }
+
+.lang-sel { width: auto; padding: .3rem .4rem; font-size: .9rem; }
