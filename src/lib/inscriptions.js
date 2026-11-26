@@ -213,6 +213,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       infant_nom: rec.participant.infant_nom,
       infant_cognoms: rec.participant.infant_cognoms,
       sexe: rec.participant.sexe ?? '',
+      temporada: rec.season_year,
       edat: ageOn(rec.participant.data_naixement, refDate(rec)),
       dni_nie: dec.psens.dni_nie ?? '',
       tutor_nom: rec.tutor.tutor_nom,
@@ -366,6 +367,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
         if (filters.docs === 'caducats' && !r.docs_caducats.length) return false;
         if (filters.contracte && r.contract_status !== filters.contracte) return false;
         if (filters.estat && r.status !== filters.estat) return false;
+        if (filters.temporada && String(r.temporada) !== String(filters.temporada)) return false;
         if (filters.sexe === 'sense' ? r.sexe : filters.sexe && r.sexe !== filters.sexe) return false;
         const lo = filters.edat_min === undefined || filters.edat_min === '' ? null : Number(filters.edat_min);
         const hi = filters.edat_max === undefined || filters.edat_max === '' ? null : Number(filters.edat_max);
@@ -569,6 +571,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       ['data_naixement', ({ rec }) => rec.participant.data_naixement],
       ['edat', ({ s }) => s.edat],
       ['sexe', ({ rec }) => rec.participant.sexe],
+      ['temporada', ({ rec }) => rec.season_year],
       ['dni_nie', ({ dec }) => dec.psens.dni_nie],
       ['num_cat_salut', ({ dec }) => dec.psens.num_cat_salut],
       ['escola_i_curs', ({ rec }) => rec.participant.escola_i_curs],

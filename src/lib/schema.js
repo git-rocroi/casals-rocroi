@@ -142,11 +142,11 @@ function sanitizeCalendar(input, base, catalog) {
   const ids = catalog.weeks.map((w) => w.id);
   const weekList = (v) => ids.filter((id) => Array.isArray(v) && v.includes(id));
   if (input && typeof input === 'object') {
-    if ('tipus_casal' in input) out.tipus_casal = catalog.casal_types.includes(input.tipus_casal) ? input.tipus_casal : '';
+    if ('tipus_casal' in input) out.tipus_casal = (catalog.casal_types_all ?? catalog.casal_types).includes(input.tipus_casal) ? input.tipus_casal : '';
     if ('tipus_per_setmana' in input) {
       const o = {};
       const src = input.tipus_per_setmana && typeof input.tipus_per_setmana === 'object' ? input.tipus_per_setmana : {};
-      for (const id of ids) if (catalog.casal_types.includes(src[id])) o[id] = src[id];
+      for (const id of ids) if ((catalog.casal_types_all ?? catalog.casal_types).includes(src[id])) o[id] = src[id];
       out.tipus_per_setmana = o;
     }
     if ('setmanes_mati' in input) out.setmanes_mati = weekList(input.setmanes_mati);

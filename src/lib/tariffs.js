@@ -20,6 +20,16 @@ export function shiftYears(t, toYear) {
  * dates de les tarifes, preus (mateixa forma que els actuals), preus del dinar i % de monoparental.
  * La resta (grups, assignació tipus->grup) no es toca des de l'API.
  */
+/** Tipus de casal: base (catalog.json) + afegits per l'admin; els inactius no es mostren a les famílies. */
+export function applyTypes(catalog, t) {
+  catalog.casal_types_base ??= catalog.casal_types ?? [];
+  const all = [...new Set([...catalog.casal_types_base, ...(t.types_added ?? [])])];
+  const inactive = new Set(t.types_inactive ?? []);
+  catalog.casal_types_all = all;
+  catalog.casal_types = all.filter((x) => !inactive.has(x));
+  catalog.casal_types_inactive = [...inactive];
+}
+
 export function mergeTariffs(cur, input, { casalTypes = Object.keys(cur.type_group ?? {}) } = {}) {
   const errors = [];
   cur = structuredClone(cur);
@@ -91,6 +101,24 @@ export function mergeTariffs(cur, input, { casalTypes = Object.keys(cur.type_gro
       else if (next.groups[g]) next.type_group[type] = g;
       else errors.push(`Tipus ${type}: grup de preus desconegut`);
     }
+  }
+  // tipus de casal: afegir-ne de nous i activar/desactivar (mai s'esborren: el històric hi fa referència)
+  const allTypes = new Set(casalTypes);
+  if (Array.isArray(p.types_added)) {
+    const added = [...(next.types_added ?? [])];
+    for (const raw of p.types_added.slice(0, 20)) {
+      const name = String(raw ?? '').trim().toUpperCase().slice(0, 40);
+      if (!name) continue;
+      if (name.length < 2) { errors.push(`Tipus «${name}»: massa curt`); continue; }
+      if (allTypes.has(name)) continue;
+      allTypes.add(name);
+      added.push(name);
+      next.type_group[name] = null;
+    }
+    next.types_added = added;
+  }
+  if (Array.isArray(p.types_inactive)) {
+    next.types_inactive = [...new Set(p.types_inactive.map(String))].filter((x) => allTypes.has(x));
   }
   // nombre de setmanes de les taules de preus (afegir columnes = packs / temporada completa)
   if (p.max_weeks !== undefined) {
@@ -177,15 +205,17 @@ export function createTariffs({ store, catalog, config }) {
       await store.writeJSON(file, t);
     }
     t.extras ??= [];
+    applyTypes(catalog, t);
     catalog.tariffs = t;
     return t;
   }
 
   async function update(input, actorId) {
-    const { next, errors } = mergeTariffs(catalog.tariffs, input, { casalTypes: catalog.casal_types });
+    const { next, errors } = mergeTariffs(catalog.tariffs, input, { casalTypes: catalog.casal_types_all ?? catalog.casal_types });
     if (errors.length) throw new HttpError(422, 'invalid', errors[0], { errors });
     next._meta = { ...catalog.tariffs._meta, updated_at: new Date().toISOString(), updated_by: actorId };
     await store.withLock(fileFor(catalog.year), () => store.writeJSON(fileFor(catalog.year), next));
+    applyTypes(catalog, next);
     catalog.tariffs = next;
     return next;
   }

@@ -57,6 +57,7 @@ export function buildRoutes(d) {
       year: catalog.year,
       weeks: catalog.weeks,
       casal_types: catalog.casal_types,
+      casal_types_all: catalog.casal_types_all,
       shirt_sizes: catalog.shirt_sizes,
       payment_methods: catalog.payment_methods,
       max_payments: catalog.max_payments,
@@ -362,7 +363,7 @@ export function buildRoutes(d) {
   });
 
   add('GET', '/api/admin/tariffs', 'admin', async (ctx) => {
-    ctx.json(200, { tariffs: catalog.tariffs, casal_types: catalog.casal_types });
+    ctx.json(200, { tariffs: catalog.tariffs, casal_types: catalog.casal_types, casal_types_all: catalog.casal_types_all, casal_types_inactive: catalog.casal_types_inactive });
   });
 
   add('PUT', '/api/admin/tariffs', 'admin', async (ctx) => {

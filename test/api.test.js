@@ -349,6 +349,8 @@ test('admin: llista amb filtres, cerca per DNI, CSV (BOM, ; i antiinjecció) i Z
   const has = async (q) => (await adminJar.call('GET', '/api/admin/inscriptions?' + q)).data.inscriptions.some((r) => r.id === id);
   assert.ok(await has('sexe=nena'));
   assert.ok(!(await has('sexe=nen')));
+  assert.ok(await has('temporada=' + me.temporada));
+  assert.ok(!(await has('temporada=1999')));
   assert.ok(!(await has('sexe=sense')));
   assert.ok(await has('edat_min=10&edat_max=10'));
   assert.ok(!(await has('edat_min=11')));
@@ -660,6 +662,34 @@ test('preus editables per l\'admin: tarifes, dinar, monoparental i dates', async
   assert.equal(r.data.tariffs.tiers[1].until, '2026-06-15');
   assert.equal((await adminJar.call('PUT', '/api/admin/tariffs', { lunch: { per_week: -3 } })).status, 422);
   await adminJar.call('PUT', '/api/admin/tariffs', { lunch: cur.lunch, discounts: cur.discounts, tiers: cur.tiers });
+});
+
+test('tipus de casal: afegir, desactivar (mai esborrar) i reactivar; les famílies només veuen els actius', async () => {
+  const put = (b) => adminJar.call('PUT', '/api/admin/tariffs', b);
+  const r = await put({ types_added: ['campus sup'] });
+  assert.equal(r.status, 200);
+  assert.ok(r.data.tariffs.types_added.includes('CAMPUS SUP'));
+  assert.equal(r.data.tariffs.type_group['CAMPUS SUP'], null);
+  const off = await put({ types_inactive: ['SUMMER CAMP', 'CAMPUS SUP'] });
+  assert.equal(off.status, 200);
+  const pub = await client().call('GET', '/api/catalog');
+  assert.ok(!pub.data.casal_types.includes('SUMMER CAMP'));
+  assert.ok(pub.data.casal_types_all.includes('SUMMER CAMP'), 'el tipus desactivat no s\'esborra');
+  assert.ok(off.data.tariffs.type_group['SUMMER CAMP'] !== undefined);
+  assert.equal((await put({ types_inactive: [] })).status, 200);
+  assert.ok((await client().call('GET', '/api/catalog')).data.casal_types.includes('SUMMER CAMP'));
+});
+
+test('extres: els inactius es conserven i no es mostren a les famílies', async () => {
+  const put = (b) => adminJar.call('PUT', '/api/admin/tariffs', b);
+  const cur = (await adminJar.call('GET', '/api/admin/tariffs')).data.tariffs;
+  const extras = [...cur.extras, { label: 'Test desactivable', price: 5, unit: 'inscripcio', active: false }];
+  const r = await put({ extras });
+  assert.equal(r.status, 200);
+  assert.ok(r.data.tariffs.extras.some((x) => x.label === 'Test desactivable' && x.active === false));
+  const pub = await client().call('GET', '/api/catalog');
+  assert.ok(!pub.data.extras.some((x) => x.label === 'Test desactivable'));
+  await put({ extras: cur.extras });
 });
 
 // ---------------------------------------------------------------- tot configurable des de l'admin

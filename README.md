@@ -101,6 +101,15 @@ L'admin pot anul·lar un pressupost (desbloqueja setmanes i tarifa) mentre no hi
 ## Informe per a l'ajuntament (edat i sexe)
 El formulari recull el **sexe** del participant (nen / nena / altre-no ho indica, obligatori en enviar). Al llistat d'inscripcions es pot filtrar per **sexe** i per **edat** (des de / fins a), a més de la resta de filtres (setmana, estat…). Sota els filtres hi ha la taula **Participants per edat i sexe**, que es recalcula amb els filtres i es descarrega en CSV. L'edat és la del primer dia de la primera setmana escollida. El CSV general inclou les columnes `edat` i `sexe`. Les inscripcions anteriors sense sexe apareixen com «Sense dada» fins que s'editin.
 
+## Tipus de casal i extres (sense esborrar)
+Tipus de casal: a «Tarifes i configuració» es poden afegir tipus nous, assignar-los un grup de preus i **desactivar-los**. Un tipus desactivat no es mostra a les famílies ni com a opció de nova selecció, però les inscripcions que el van fer servir el conserven. No es poden esborrar. Els extres també es poden editar i desactivar; no hi ha botó d'esborrar.
+
+## Famílies amb més d'un infant
+Cada infant té la seva inscripció. Des del llistat «Les meves inscripcions», el botó «+ Afegir participant» crea una nova inscripció amb les dades del tutor ja omplertes.
+
+## Filtres per temporada
+El llistat d'inscripcions té un filtre «Temporada (any)» que es combina amb la resta de filtres. L'informe per franges d'edat de la Generalitat (3-5, 6-9, 10-12, 13-15, 16-17) apareix a sota dels filtres.
+
 ## Correu i recuperació de contrasenya
 
 - Client SMTP propi sense dependències (`src/lib/mailer.js`): 587 amb STARTTLS o 465 amb TLS directe. Configura `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` i `MAIL_FROM` al `.env` (veure `.env.example`). Es neguen les credencials sense xifrar si el servidor no és local.

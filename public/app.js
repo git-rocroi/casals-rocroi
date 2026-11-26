@@ -551,8 +551,8 @@ async function dashboardView() {
         } }, 'Elimina')));
   };
   mount(layout(h('div', {},
-    h('div', { class: 'spread' }, h('h1', {}, 'Les meves inscripcions'), h('button', { class: 'accent', onclick: create }, '+ Nova inscripció')),
-    inscriptions.length ? inscriptions.map(card) : h('div', { class: 'card' }, h('p', {}, 'Encara no has inscrit ningú. Prem "Nova inscripció" per començar; es desa automàticament i la pots acabar quan vulguis.')))));
+    h('div', { class: 'spread' }, h('h1', {}, 'Les meves inscripcions'), h('button', { class: 'accent', onclick: create }, '+ Afegir participant')),
+    inscriptions.length ? inscriptions.map(card) : h('div', { class: 'card' }, h('p', {}, 'Encara no has inscrit ningú. Prem "Afegir participant" per començar; cada infant té la seva inscripció (germans: un per cada infant). Es desa automàticament i la pots acabar quan vulguis.')))));
 }
 
 // ---------------------------------------------------------------- vista tutor: wizard
@@ -764,7 +764,7 @@ function resetView(token) {
 
 // ---------------------------------------------------------------- administració: llista
 const SEXE_LABEL = { nen: 'Nen', nena: 'Nena', altre: 'Altre / no ho indica' };
-const adminFilters = { q: '', week: '', tipus: '', pagament: '', docs: '', estat: '', contracte: '', sexe: '', edat_min: '', edat_max: '' };
+const adminFilters = { q: '', week: '', tipus: '', pagament: '', docs: '', estat: '', contracte: '', sexe: '', edat_min: '', edat_max: '', temporada: '' };
 
 /** Participants per edat i sexe (a partir de les inscripcions ja filtrades). */
 function demographics(rows) {
@@ -780,12 +780,27 @@ function demographics(rows) {
   const ages = [...by.keys()].sort((a, b) => (a === 'sense') - (b === 'sense') || a - b);
   const tot = { nen: 0, nena: 0, altre: 0, sense: 0, total: 0 };
   for (const a of ages) for (const k of Object.keys(tot)) tot[k] += by.get(a)[k];
-  return { ages, by, tot };
+  return { ages, by, tot, rows };
+}
+/** Franges que demana la Generalitat. */
+const BANDS = [['3 a 5 anys', 3, 5], ['6 a 9 anys', 6, 9], ['10 a 12 anys', 10, 12], ['13 a 15 anys', 13, 15], ['16 a 17 anys', 16, 17]];
+function bandDemo(rows) {
+  const keys = ['nen', 'nena', 'altre', 'sense', 'total'];
+  const out = BANDS.map(([label]) => [label, Object.fromEntries(keys.map((k) => [k, 0]))]);
+  const other = ['Fora de franja', Object.fromEntries(keys.map((k) => [k, 0]))];
+  for (const r of rows) {
+    const i = BANDS.findIndex(([, lo, hi]) => r.edat !== null && r.edat !== undefined && r.edat >= lo && r.edat <= hi);
+    const cell = i >= 0 ? out[i][1] : other[1];
+    const sx = ['nen', 'nena', 'altre'].includes(r.sexe) ? r.sexe : 'sense';
+    cell[sx]++; cell.total++;
+  }
+  return [...out, other].filter(([label, c]) => label !== other[0] || c.total > 0);
 }
 const DEMO_HEAD = ['Edat', 'Nens', 'Nenes', 'Altre / no indica', 'Sense dada', 'Total'];
 function demoCsv(d) {
   const line = (a, r) => [a === 'sense' ? 'Sense data de naixement' : a, r.nen, r.nena, r.altre, r.sense, r.total].join(';');
-  return '\uFEFF' + [DEMO_HEAD.join(';'), ...d.ages.map((a) => line(a, d.by.get(a))), line('TOTAL', d.tot)].join('\r\n') + '\r\n';
+  const bands = bandDemo(d.rows).map(([l, c]) => [l, c.nen, c.nena, c.altre, c.sense, c.total].join(';'));
+  return '\uFEFF' + [DEMO_HEAD.join(';'), ...d.ages.map((a) => line(a, d.by.get(a))), line('TOTAL', d.tot), '', 'Franja;Nens;Nenes;Altre / no indica;Sense dada;Total', ...bands].join('\r\n') + '\r\n';
 }
 async function adminListView() {
   const cat = state.catalog;
@@ -801,6 +816,10 @@ async function adminListView() {
     demoBox.replaceChildren(
       h('div', { class: 'spread' }, h('h2', {}, 'Participants per edat i sexe'), csv),
       h('p', { class: 'muted small' }, "Segons els filtres de dalt (per exemple, filtra per setmana o per 'Enviada'). L'edat és la que té el participant el primer dia de la seva primera setmana de casal."),
+      rows.length ? h('div', {}, h('h3', {}, 'Per franges d\'edat'), h('table', { class: 'grid' },
+        h('thead', {}, h('tr', {}, ['Franja', 'Nens', 'Nenes', 'Altre / no indica', 'Sense dada', 'Total'].map((t) => h('th', {}, t)))),
+        h('tbody', {}, bandDemo(rows).map(([label, c]) => h('tr', {}, h('td', {}, label), ...['nen', 'nena', 'altre', 'sense', 'total'].map((k) => h('td', { class: 'num' }, String(c[k])))))))) : null,
+      rows.length ? h('h3', {}, 'Per edat') : null,
       rows.length ? h('table', { class: 'grid' },
         h('thead', {}, h('tr', {}, DEMO_HEAD.map((t) => h('th', {}, t)))),
         h('tbody', {},
@@ -836,19 +855,19 @@ async function adminListView() {
     } catch (e) { toast(e.message, true); }
   }
   const sel = (key, label, opts) => h('label', { class: 'field' }, label, h('select', { onchange: (e) => { adminFilters[key] = e.target.value; load(); } }, h('option', { value: '' }, 'Tots'), opts.map(([v, l]) => h('option', { value: v, selected: adminFilters[key] === v }, l))));
-  const numFilter = (key, label) => h('label', { class: 'field' }, label, h('input', { type: 'number', min: '0', max: '30', value: adminFilters[key], oninput: (e) => { adminFilters[key] = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } }));
+  const numFilter = (key, label) => h('label', { class: 'field' }, label, h('input', { type: 'number', min: '0', max: '2100', value: adminFilters[key], oninput: (e) => { adminFilters[key] = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } }));
   mount(layout(h('div', {},
     h('div', { class: 'spread' }, h('h1', {}, 'Inscripcions'), exportLink),
     h('div', { class: 'card' }, h('div', { class: 'filters' },
       h('label', { class: 'field' }, 'Cerca (nom, DNI, correu)', h('input', { type: 'text', value: adminFilters.q, oninput: (e) => { adminFilters.q = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } })),
       sel('week', 'Setmana', cat.weeks.map((w) => [w.id, w.label])),
-      sel('tipus', 'Tipus de casal', cat.casal_types.map((t) => [t, t])),
+      sel('tipus', 'Tipus de casal', (cat.casal_types_all ?? cat.casal_types).map((t) => [t, t])),
       sel('pagament', 'Pagament', [['pendent', 'Pendent'], ['pagat', 'Pagat']]),
       sel('docs', 'Documentació', [['completa', 'Completa'], ['incompleta', 'Incompleta'], ['caducats', '⚠ Amb documents caducats']]),
       sel('contracte', 'Contractació', Object.entries(CONTRACT_LABEL).map(([v, [l]]) => [v, l])),
       sel('estat', 'Estat', [['submitted', 'Enviada'], ['draft', 'Esborrany']]),
       sel('sexe', 'Sexe', [...Object.entries(SEXE_LABEL), ['sense', 'Sense indicar']]),
-      numFilter('edat_min', 'Edat des de'), numFilter('edat_max', 'Edat fins a')),
+      numFilter('edat_min', 'Edat des de'), numFilter('edat_max', 'Edat fins a'), numFilter('temporada', 'Temporada (any)')),
       summaryBox), demoBox, tableBox), { wide: true }));
   load();
 }
@@ -983,7 +1002,7 @@ async function tariffsView() {
     } catch (e) { toast(e.message, true); return null; }
   };
   const saveTariffs = async () => {
-    const r = await putTariffs({ tiers: t.tiers, lunch: t.lunch, discounts: t.discounts, prices: t.prices, type_group: t.type_group, groups: t.groups, extras: t.extras }, 'Tarifes desades. S\'apliquen a les inscripcions que encara no han acceptat pressupost.');
+    const r = await putTariffs({ tiers: t.tiers, lunch: t.lunch, discounts: t.discounts, prices: t.prices, type_group: t.type_group, groups: t.groups, extras: t.extras, types_added: t.types_added ?? [], types_inactive: t.types_inactive ?? [] }, 'Tarifes desades. S\'apliquen a les inscripcions que encara no han acceptat pressupost.');
     if (r) { Object.assign(t, structuredClone(r)); redraw(); }
   };
   const resizeWeeks = async (n) => {
@@ -1017,27 +1036,36 @@ async function tariffsView() {
   };
 
   const extrasCard = () => {
-    const row = (x, idx) => h('tr', {},
+    const row = (x) => h('tr', { class: x.active === false ? 'muted' : '' },
       h('td', {}, textIn(() => x.label, (v) => (x.label = v), { placeholder: 'p. ex. Samarreta oficial' })),
       h('td', {}, numIn(() => x.price, (v) => (x.price = v))),
       h('td', {}, h('select', { onchange: (e) => (x.unit = e.target.value) }, h('option', { value: 'inscripcio', selected: x.unit !== 'setmana' }, 'Per inscripció'), h('option', { value: 'setmana', selected: x.unit === 'setmana' }, 'Per setmana de casal'))),
-      h('td', {}, h('input', { type: 'checkbox', checked: x.active !== false, onchange: (e) => (x.active = e.target.checked) })),
-      h('td', {}, h('button', { class: 'danger small', type: 'button', onclick: () => { t.extras.splice(idx, 1); redraw(); } }, 'Treu')));
+      h('td', {}, h('label', {}, h('input', { type: 'checkbox', checked: x.active !== false, onchange: (e) => (x.active = e.target.checked) }), ' Actiu')));
     return h('div', { class: 'card' }, h('h2', {}, 'Extres (samarreta, material, menús…)'),
-      h('p', { class: 'muted small' }, 'Productes que la família pot afegir al pressupost, amb preu fix per inscripció o per cada setmana de casal. Els extres no entren a la base del descompte monoparental. Si no n\'hi ha, no es mostra res a les famílies.'),
-      t.extras.length ? h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['Nom', 'Preu (€)', 'Es cobra', 'Actiu', ''].map((x) => h('th', {}, x)))), h('tbody', {}, t.extras.map(row))) : h('p', { class: 'muted' }, 'Encara no hi ha cap extra.'),
+      h('p', { class: 'muted small' }, 'Productes que la família pot afegir al pressupost, amb preu fix per inscripció o per cada setmana de casal. Els inactius no es mostren a les famílies. No s\'esborren: així el històric de pressupostos i factures es manté.'),
+      t.extras.length ? h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['Nom', 'Preu (€)', 'Es cobra', 'Estat'].map((x) => h('th', {}, x)))), h('tbody', {}, t.extras.map(row))) : h('p', { class: 'muted' }, 'Encara no hi ha cap extra.'),
       h('button', { class: 'secondary', type: 'button', onclick: () => { t.extras.push({ label: '', price: 0, unit: 'inscripcio', active: true }); redraw(); } }, '+ Afegeix un extra'));
   };
 
   const typesCard = () => {
+    const inactive = new Set(t.types_inactive ?? []);
+    const newName = h('input', { type: 'text', placeholder: 'p. ex. CAMPUS SUP' });
     const newId = h('input', { type: 'text', placeholder: 'identificador (p. ex. sup)', pattern: '[a-z][a-z0-9_]{1,30}' });
     const newLabel = h('input', { type: 'text', placeholder: 'Nom (p. ex. Campus SUP)' });
+    const types = Object.keys(t.type_group);
     return h('div', { class: 'card' }, h('h2', {}, 'Tipus de casal i grups de preus'),
-      h('p', { class: 'muted small' }, 'Cada tipus de casal de matí cobra segons un grup de preus. Els tipus sense grup (p. ex. Summer Camp) surten com a "tarifa pendent" fins que els assignis un grup amb preus.'),
-      h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, h('th', {}, 'Tipus de casal'), h('th', {}, 'Grup de preus'))),
-        h('tbody', {}, Object.keys(t.type_group).map((type) => h('tr', {}, h('td', {}, type),
+      h('p', { class: 'muted small' }, 'Cada tipus de casal de matí cobra segons un grup de preus. Els tipus sense grup (p. ex. Summer Camp) surten com a "tarifa pendent" fins que els assignis un grup amb preus. Un tipus inactiu no es mostra a les famílies però es conserva a les inscripcions existents.'),
+      h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['Tipus de casal', 'Grup de preus', 'Actiu'].map((x) => h('th', {}, x)))),
+        h('tbody', {}, types.map((type) => h('tr', { class: inactive.has(type) ? 'muted' : '' }, h('td', {}, type),
           h('td', {}, h('select', { onchange: (e) => (t.type_group[type] = e.target.value || null) }, h('option', { value: '' }, '— sense tarifa —'),
-            Object.entries(t.groups).map(([g, v]) => h('option', { value: g, selected: t.type_group[type] === g }, v.label)))))))),
+            Object.entries(t.groups).map(([g, v]) => h('option', { value: g, selected: t.type_group[type] === g }, v.label)))),
+          h('td', {}, h('input', { type: 'checkbox', checked: !inactive.has(type), onchange: (e) => {
+            const set = new Set(t.types_inactive ?? []);
+            if (e.target.checked) set.delete(type); else set.add(type);
+            t.types_inactive = [...set];
+          } })))))),
+      h('div', { class: 'row' }, h('label', { class: 'field' }, 'Nou tipus de casal', newName),
+        h('button', { class: 'secondary', type: 'button', onclick: () => { const n = newName.value.trim().toUpperCase(); if (n) { t.types_added = [...(t.types_added ?? []), n]; t.type_group[n] ??= null; newName.value = ''; redraw(); } } }, '+ Afegeix el tipus (cal desar)')),
       h('h3', {}, 'Grups'),
       h('div', { class: 'row' }, Object.entries(t.groups).map(([g, v]) => h('label', { class: 'field' }, g, textIn(() => v.label, (x) => (v.label = x))))),
       h('div', { class: 'row' }, h('label', { class: 'field' }, 'Nou grup', newId), h('label', { class: 'field' }, 'Nom', newLabel),
