@@ -13,11 +13,18 @@ export const DEFAULT_ORG = {
   bizum: '',
   payment_instructions:
     "Fes una transferència a l'IBAN indicat (o un Bizum) i escriu el número de pressupost al concepte. Quan l'organització rebi i verifiqui el pagament, confirmarà l'alta i emetrà la factura.",
+  payment_platform_label: '',
+  payment_platform_url: '', // p. ex. enllaç de la passarel·la de targeta (https)
+  email_confirmacio:
+    "Hola {tutor},\n\nHem rebut la inscripció de {infant} als Casals d'estiu RocRoi (Vilanova) per a les setmanes: {setmanes}.\n\nSi en el termini d'una setmana no reps cap més informació, vol dir que la inscripció és correcta.\n\nNo hi haurà reunió prèvia a l'inici del casal. Tota la informació és a la web. Si vols més informació, escriu a {contacte}.\n\nGràcies!\nRocRoi Vilanova",
+  email_recordatori:
+    "Hola {tutor},\n\nDaquí a 15 dies comencen els casals de {infant} (setmanes: {setmanes}; primer dia: {inici}).\n\nRecorda què han de portar els infants:\n{portar}\n\nSi tens dubtes, escriu a {contacte}.\n\nFins aviat!\nRocRoi Vilanova",
+  llista_portar: '',
   tax_note: '',
   footer: '',
   vat_percent: 0, // 0 = operació exempta d'IVA; >0 = els preus inclouen aquest % d'IVA i es desglossa a la factura
 };
-const MAX = { payment_instructions: 1000, tax_note: 500, footer: 500 };
+const MAX = { payment_instructions: 1000, tax_note: 500, footer: 500, email_confirmacio: 2000, email_recordatori: 2000, llista_portar: 1500, payment_platform_label: 60, payment_platform_url: 300 };
 
 const AAD = 'settings:smtp';
 const DEFAULT_SMTP = { host: '', port: 587, secure: false, starttls: true, user: '', pass_enc: '', from: '', reject_unauthorized: true };
@@ -88,6 +95,7 @@ export function createSettings({ store, cry, catalog, buildWeeks }) {
         if (v && !/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(v)) errors.push("L'IBAN no té un format vàlid");
       }
       if (k === 'email' && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) errors.push('El correu no és vàlid');
+      if (k === 'payment_platform_url' && v && !/^https:\/\/\S+$/.test(v)) errors.push("L'enllaç de la plataforma de pagament ha de començar per https://");
       org[k] = v;
     }
 

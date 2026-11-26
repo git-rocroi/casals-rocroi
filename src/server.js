@@ -10,6 +10,7 @@ import { createTariffs } from './lib/tariffs.js';
 import { createSettings } from './lib/settings.js';
 import { createContracts } from './lib/contracts.js';
 import { createMailer } from './lib/mailer.js';
+import { createNotifier } from './lib/notify.js';
 import { createResets } from './lib/resets.js';
 import { todayISO } from './lib/calendar.js';
 import { HttpError, sendJSON, readBody, parseCookies, clientIp } from './lib/http.js';
@@ -43,7 +44,8 @@ export async function createApp(config, { catalog } = {}) {
   const contracts = createContracts({ store, catalog, insc, settings, today: () => todayISO(config.timezone) });
   const mailer = createMailer(config, () => settings.smtpEffective());
   const resets = createResets({ store, minutes: config.resetMinutes });
-  const routes = buildRoutes({ config, catalog, users, sessions, insc, audit, limiter, tariffs, settings, contracts, mailer, resets });
+  const notifier = createNotifier({ insc, catalog, settings, mailer, today: () => todayISO(config.timezone) });
+  const routes = buildRoutes({ config, catalog, users, sessions, insc, audit, limiter, tariffs, settings, contracts, mailer, resets, notifier });
 
   // Admin inicial des de variables d'entorn (no es modifica si ja existeix)
   if (config.adminEmail && config.adminPassword) {

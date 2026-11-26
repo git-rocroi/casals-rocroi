@@ -159,6 +159,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       receipt: c.receipt ?? null,
       payment: acc
         ? { iban: org.iban ?? '', bizum: org.bizum ?? '', instructions: org.payment_instructions ?? '',
+            platform: org.payment_platform_url ? { label: org.payment_platform_label || 'Paga en línia', url: org.payment_platform_url } : null,
             concept: `${acc.number} ${rec.participant.infant_nom ?? ''} ${rec.participant.infant_cognoms ?? ''}`.trim() }
         : null,
     };
@@ -214,6 +215,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       infant_cognoms: rec.participant.infant_cognoms,
       sexe: rec.participant.sexe ?? '',
       temporada: rec.season_year,
+      notified: rec.notifications ?? {},
       edat: ageOn(rec.participant.data_naixement, refDate(rec)),
       dni_nie: dec.psens.dni_nie ?? '',
       tutor_nom: rec.tutor.tutor_nom,
@@ -380,6 +382,61 @@ export function createInscriptionService({ store, cry, catalog, config, settings
         return true;
       })
       .sort((a, b) => (a.infant_cognoms + a.infant_nom).localeCompare(b.infant_cognoms + b.infant_nom, 'ca'));
+  }
+
+  // ---------- notificacions (correu) ----------
+  /** Marca un correu automàtic com a enviat (sense tocar la resta de la inscripció). */
+  async function markNotified(id, key, day) {
+    return mutate(id, { id: 'system', role: 'admin' }, async (rec) => {
+      rec.notifications = { ...(rec.notifications ?? {}), [key]: day };
+    });
+  }
+
+  // ---------- documents de l'any anterior (mateix infant) ----------
+  const CARRY_DOCS = ['identitat_infant', 'cat_salut']; // els que no caduquen cada any
+  const childKey = (p) => [p?.infant_nom, p?.infant_cognoms, p?.data_naixement].map((x) => String(x ?? '').trim().toLowerCase()).join('|');
+
+  /** Documents vigents i validats d'altres inscripcions del mateix compte i infant, que aquesta encara no té. */
+  async function findPreviousDocs(rec) {
+    if (!rec.participant?.infant_nom) return [];
+    const key = childKey(rec.participant);
+    const others = [];
+    for (const f of await listFiles(rec.user_id)) {
+      const o = await store.readJSON(f, null);
+      if (o && o.id !== rec.id && childKey(o.participant) === key) others.push(o);
+    }
+    others.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const found = {};
+    for (const o of others)
+      for (const k of CARRY_DOCS) {
+        const m = o.docs?.[k];
+        if (!m || found[k] || rec.docs?.[k] || m.status !== 'validat' || isExpired(m)) continue;
+        found[k] = { source: o, meta: m };
+      }
+    return Object.entries(found);
+  }
+
+  async function previousDocs(id, actor) {
+    const { rec } = await get(id, actor);
+    return (await findPreviousDocs(rec)).map(([k]) => k);
+  }
+
+  async function importPreviousDocs(id, actor) {
+    return mutate(id, actor, async (rec) => {
+      const found = await findPreviousDocs(rec);
+      const copied = [];
+      for (const [k, { source, meta }] of found) {
+        const blob = await fs.readFile(path.join(uploadsDir(source), meta.stored));
+        const data = cry.decryptFile(blob, `${source.id}:${meta.stored}`);
+        const dirp = uploadsDir(rec);
+        await fs.mkdir(dirp, { recursive: true, mode: 0o700 });
+        await store.writeFileAtomic(path.join(dirp, meta.stored), cry.encryptFile(data, `${rec.id}:${meta.stored}`));
+        rec.docs[k] = { ...meta, copied_from: source.id, copied_at: new Date().toISOString() };
+        copied.push(k);
+      }
+      if (!copied.length) throw new HttpError(409, 'nothing_to_import', 'No hi ha documents vigents de l\'any anterior per a aquest infant.');
+      return copied;
+    });
   }
 
   // ---------- documents ----------
@@ -637,7 +694,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   return {
     internals: { mutate, get, economy, docState, requiredDocs, docsComplete, toForm },
     create, get, patch, submit, removeInscription, listForUser, listAll, toApi,
-    uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry,
+    uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry, markNotified, previousDocs, importPreviousDocs,
     zipForInscription, exportUserData, deleteUserData, csvExport,
   };
 }

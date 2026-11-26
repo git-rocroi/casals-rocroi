@@ -586,12 +586,17 @@ async function wizardView(id, step) {
       r.status === 'submitted' ? h('div', { class: 'note info' }, 'Aquesta inscripció ja està enviada. Pots seguir editant-la i pujant documents.') : null,
       errs.length ? h('div', { class: 'note bad' }, h('strong', {}, 'Cal corregir:'), h('ul', {}, errs.map(([p, m]) => h('li', {}, m, ' ', h('button', { class: 'link', type: 'button', onclick: () => { cur = stepOfError(p); draw(); } }, '(anar-hi)'))))) : null,
       h('h3', {}, 'Documentació'),
+      r.docs_previous?.length ? h('div', { class: 'note info' },
+        `Tenim documents vigents de l'any passat per a aquest infant (${r.docs_previous.map((k) => DOC_SHORT[k] ?? k).join(', ')}). `,
+        h('button', { class: 'accent small', type: 'button', onclick: async () => {
+          try { await api('POST', `/api/inscriptions/${r.id}/docs/import-previous`, {}); toast('Documents reutilitzats'); await reloadDraw(); } catch (e) { toast(e.message, true); }
+        } }, 'Reutilitza\'ls')) : null,
       r.docs_caducats?.length ? h('div', { class: 'note bad' }, '⚠ Document caducat: ', r.docs_caducats.map((k) => DOC_SHORT[k] ?? k).join(', '), '. Torna al pas 4 per pujar-ne un de vigent.') : null,
       missingDocs.length ? h('div', { class: 'note' }, 'Pendent de pujar: ', missingDocs.map((k) => state.catalog.docs.find((d) => d.key === k).label).join('; '), '. Pots enviar la inscripció i pujar-los després.') : chip('Documentació obligatòria completa', 'ok'),
       h('h3', {}, 'Consentiments'),
       fCheck(c, 'accepta_privacitat', ['Sí, accepto la ', h('a', { href: 'https://rocroi.com/ca/politica-privacitat.html', target: '_blank', rel: 'noopener' }, 'Política de Privacitat'), ' i ', h('a', { href: 'https://rocroi.com/ca/cookies.html', target: '_blank', rel: 'noopener' }, 'cookies'), ' de rocroi.com'], { req: true }),
       fCheck(c, 'accepta_salut', 'Dono el meu consentiment explícit al tractament de les dades de salut del menor (malalties, al·lèrgies, CatSalut, aptitud esportiva) per poder-ne garantir l\'atenció durant el casal.', { req: true }),
-      fCheck(c, 'accepta_newsletter', 'Accepto subscriure\'m a notícies dels Casals i ofertes de RocRoi Vilanova al meu correu electrònic (opcional).'),
+      fCheck(c, 'accepta_newsletter', 'Accepto rebre comunicacions comercials i publicitat de RocRoi (casals, activitats i ofertes) per correu electrònic i que les meves dades s\'incloguin a la base de dades de contactes de l\'organització. Ho pots revocar en qualsevol moment escrivint a casal@rocroi.com. (Opcional.)'),
       h('div', { class: 'row tight' }, h('button', { class: 'accent', type: 'button', onclick: submit }, r.status === 'submitted' ? 'Desa i torna a validar' : 'Envia la inscripció')));
   }
   function stepContract(c) {
@@ -623,6 +628,7 @@ async function wizardView(id, step) {
           h('p', {}, k.payment.instructions),
           k.payment.iban ? h('p', {}, 'IBAN: ', h('strong', {}, k.payment.iban)) : h('p', { class: 'muted' }, 'L\'organització encara t\'indicarà el compte de pagament.'),
           k.payment.bizum ? h('p', {}, 'Bizum: ', h('strong', {}, k.payment.bizum)) : null,
+          k.payment.platform ? h('p', {}, h('a', { class: 'btn', href: k.payment.platform.url, target: '_blank', rel: 'noopener' }, k.payment.platform.label)) : null,
           h('p', {}, 'Concepte: ', h('strong', {}, k.payment.concept))) : null,
         c.rec.pagaments.length ? h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['Pagament', 'Data', 'Mètode', 'Import'].map((t) => h('th', {}, t)))),
           h('tbody', {}, c.rec.pagaments.map((p) => h('tr', {}, h('td', {}, `${p.numero_pagament}º`), h('td', {}, fmtDate(p.data_pagament)), h('td', {}, p.metode_pagament), h('td', { class: 'num' }, fmtEur(p.import)))))) : null,
@@ -1121,11 +1127,17 @@ async function tariffsView() {
         h('div', { class: 'row' }, orgField('address', 'Adreça'), orgField('city', 'Codi postal i ciutat')),
         h('div', { class: 'row' }, orgField('phone', 'Telèfon'), orgField('email', 'Correu')),
         h('div', { class: 'row' }, orgField('iban', 'IBAN'), orgField('bizum', 'Bizum (telèfon)')),
+        h('div', { class: 'row' }, orgField('payment_platform_label', 'Botó de pagament en línia (text)'), orgField('payment_platform_url', 'Botó de pagament en línia (enllaç https, opcional)')),
         orgField('payment_instructions', 'Instruccions de pagament per a les famílies', { area: true }),
         h('label', { class: 'field' }, 'IVA inclòs en els preus (%)', numIn(() => org.vat_percent, (v) => (org.vat_percent = v)), h('div', { class: 'hint' }, '0 = operació exempta d\'IVA. Si és més gran, els preus s\'entenen amb IVA inclòs i la factura en mostra el desglossament. Confirma-ho amb la gestoria.')),
         orgField('tax_note', 'Nota fiscal / IVA (peu dels documents)', { area: true, hint: 'P. ex. "Operació exempta d\'IVA segons l\'art. 20 de la Llei 37/1992". Confirmar amb la gestoria.' }),
         orgField('footer', 'Peu de pàgina addicional', { area: true }),
         h('button', { onclick: saveOrg }, 'Desa les dades')),
+      h('div', { class: 'card' }, h('h2', {}, 'Correus automàtics'),
+        h('p', { class: 'muted small' }, 'S\'envien sols: la confirmació en enviar la inscripció, i el recordatori 15 dies abans del primer dia de casal. Es revisen cada cop que s\'obre la llista d\'inscripcions. Variables: {tutor}, {infant}, {setmanes}, {inici}, {portar}, {contacte}. Cal que el SMTP estigui configurat.'),
+        orgField('email_confirmacio', 'Text de la confirmació (en enviar la inscripció)', { area: true }),
+        orgField('email_recordatori', 'Text del recordatori (15 dies abans)', { area: true }),
+        orgField('llista_portar', 'Què han de portar els infants (s\'insereix a {portar})', { area: true, hint: 'Revisa-ho abans que s\'enviin els recordatoris.' })),
       smtpCard())));
   }
   draw();

@@ -692,6 +692,31 @@ test('extres: els inactius es conserven i no es mostren a les famílies', async 
   await put({ extras: cur.extras });
 });
 
+test('documents de l\'any anterior: el mateix infant reutilitza el DNI i la CatSalut vigents, sense tornar-los a pujar', async () => {
+  const t = await newTutor('docs-prev@test.cat');
+  const child = { infant_nom: 'Ona', infant_cognoms: 'Riba', data_naixement: '2018-03-03' };
+  const old = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  await t.call('PATCH', `/api/inscriptions/${old}`, { participant: child });
+  const up = await t.call('PUT', `/api/inscriptions/${old}/docs/identitat_infant`, PDF, { headers: EXP });
+  assert.equal(up.status, 201);
+  assert.equal((await adminJar.call('POST', `/api/inscriptions/${old}/docs/identitat_infant/${up.data.file.id}/validate`, { status: 'validat' })).status, 200);
+  const nu = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  await t.call('PATCH', `/api/inscriptions/${nu}`, { participant: child });
+  assert.deepEqual((await t.call('GET', `/api/inscriptions/${nu}`)).data.inscription.docs_previous, ['identitat_infant']);
+  const imp = await t.call('POST', `/api/inscriptions/${nu}/docs/import-previous`, {});
+  assert.equal(imp.status, 200, JSON.stringify(imp.data));
+  assert.deepEqual(imp.data.copied, ['identitat_infant']);
+  assert.equal((await t.call('GET', `/api/inscriptions/${nu}`)).data.inscription.docs_previous.length, 0);
+  const fid = imp.data.inscription.docs.identitat_infant.id;
+  const dl = await t.call('GET', `/api/inscriptions/${nu}/docs/identitat_infant/${fid}`);
+  assert.equal(dl.status, 200);
+  assert.ok(Buffer.from(dl.data).toString('latin1').includes('SECRET-CONTENT-12345'));
+  // un altre infant no rep els documents
+  const other = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  await t.call('PATCH', `/api/inscriptions/${other}`, { participant: { infant_nom: 'Ona', infant_cognoms: 'Riba', data_naixement: '2015-01-01' } });
+  assert.equal((await t.call('GET', `/api/inscriptions/${other}`)).data.inscription.docs_previous.length, 0);
+});
+
 // ---------------------------------------------------------------- tot configurable des de l'admin
 test('admin: grup nou + assignació de Summer Camp + més setmanes als preus + extres que la família pot afegir', async () => {
   const put = (b) => adminJar.call('PUT', '/api/admin/tariffs', b);

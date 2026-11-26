@@ -28,7 +28,7 @@ const safeUser = (u) => ({
 });
 
 export function buildRoutes(d) {
-  const { config, catalog, users, sessions, insc, audit, limiter, tariffs, settings, contracts, mailer, resets } = d;
+  const { config, catalog, users, sessions, insc, audit, limiter, tariffs, settings, contracts, mailer, resets, notifier } = d;
   const routes = [];
   const add = (method, pattern, auth, handler, opts = {}) => {
     const names = [];
@@ -270,7 +270,16 @@ export function buildRoutes(d) {
   add('GET', '/api/inscriptions/:id', 'user', async (ctx) => {
     const { rec, dec } = await insc.get(ctx.params.id, actorOf(ctx));
     if (rec.user_id !== ctx.user.id) await act(ctx, 'inscription.view', { inscription_id: rec.id, subject_user_id: rec.user_id });
-    ctx.json(200, { inscription: insc.toApi(rec, dec, actorOf(ctx)) });
+    const api = insc.toApi(rec, dec, actorOf(ctx));
+    if (rec.user_id === ctx.user.id) api.docs_previous = await insc.previousDocs(rec.id, actorOf(ctx));
+    ctx.json(200, { inscription: api });
+  });
+
+  add('POST', '/api/inscriptions/:id/docs/import-previous', 'user', async (ctx) => {
+    const copied = await insc.importPreviousDocs(ctx.params.id, actorOf(ctx));
+    await act(ctx, 'doc.import_previous', { inscription_id: ctx.params.id, docs: copied });
+    const { rec, dec } = await insc.get(ctx.params.id, actorOf(ctx));
+    ctx.json(200, { copied, inscription: insc.toApi(rec, dec, actorOf(ctx)) });
   });
 
   add('PATCH', '/api/inscriptions/:id', 'user', async (ctx) => {
@@ -284,6 +293,7 @@ export function buildRoutes(d) {
   add('POST', '/api/inscriptions/:id/submit', 'user', async (ctx) => {
     const inscription = await insc.submit(ctx.params.id, actorOf(ctx));
     await act(ctx, 'inscription.submit', { inscription_id: inscription.id, subject_user_id: inscription.user_id });
+    notifier.sweep({ id: inscription.id }).catch(() => {}); // confirmació a la família (no bloqueja la resposta)
     ctx.json(200, { inscription });
   });
 
@@ -344,6 +354,8 @@ export function buildRoutes(d) {
 
   // ===================== administració =====================
   add('GET', '/api/admin/inscriptions', 'admin', async (ctx) => {
+    // en carregar la llista, s'envien els correus pendents (confirmacions i recordatoris 15 dies abans); com a màxim cada 10 min
+    notifier.sweep().catch(() => {});
     ctx.json(200, { inscriptions: await insc.listAll(ctx.query) });
   });
 

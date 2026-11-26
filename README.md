@@ -110,6 +110,18 @@ Cada infant té la seva inscripció. Des del llistat «Les meves inscripcions»,
 ## Filtres per temporada
 El llistat d'inscripcions té un filtre «Temporada (any)» que es combina amb la resta de filtres. L'informe per franges d'edat de la Generalitat (3-5, 6-9, 10-12, 13-15, 16-17) apareix a sota dels filtres.
 
+## Correus automàtics (src/lib/notify.js)
+- **Confirmació** en enviar la inscripció (termini d'una setmana, reunió, web i contacte).
+- **Recordatori** 15 dies abans del primer dia de casal amb la llista del que han de portar.
+- No hi ha cron: el servidor revisa les pendents quan l'admin carrega la llista d'inscripcions (com a màxim cada 10 min). Cada correu es marca com a enviat a la inscripció i no es repeteix. Només s'envien si el SMTP està configurat.
+- Textos i llista del que han de portar: «Tarifes i configuració» → Correus automàtics. Revisa-ho abans que s'enviïn recordatoris.
+
+## Documents de l'any anterior
+El DNI i la CatSalut validats i vigents d'una inscripció anterior del mateix infant (mateix nom, cognoms i data de naixement) es poden reutilitzar amb un botó a la pantalla de documents. Les fitxes d'autorització i de salut es tornen a demanar cada any.
+
+## Pagament
+A «Tarifes i configuració» es configuren IBAN, Bizum, instruccions i, opcionalment, un botó de pagament en línia (enllaç https). Les famílies el veuen al pressupost acceptat.
+
 ## Correu i recuperació de contrasenya
 
 - Client SMTP propi sense dependències (`src/lib/mailer.js`): 587 amb STARTTLS o 465 amb TLS directe. Configura `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` i `MAIL_FROM` al `.env` (veure `.env.example`). Es neguen les credencials sense xifrar si el servidor no és local.
