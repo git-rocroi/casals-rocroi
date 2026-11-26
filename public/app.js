@@ -1,4 +1,7 @@
-import { t, LANG_OPTIONS, getLang, setLang } from './i18n.js';
+import { t, LANG_OPTIONS, getLang, setLang, setForceCa } from './i18n.js';
+import { FAMILY } from './i18n-family.js';
+import { FR } from './i18n-family-fr.js';
+import { EN } from './i18n-family-en.js';
 setLang(getLang());
 // SPA sense dependències. Cap innerHTML: tot el contingut dinàmic es crea amb nodes DOM (anti-XSS).
 
@@ -9,7 +12,7 @@ const PROVINCES = ['Àlaba', 'Albacete', 'Alacant', 'Almeria', 'Àvila', 'Badajo
 const HOW_KNOWN = ['Web de RocRoi', 'Xarxes socials', 'Amics o família', 'Escola', 'Ja hi havíem participat', 'Altres'];
 const STEPS = ['Tutor/a', 'Participant', 'Logística', 'Documents', 'Resum i enviament', 'Contractació'];
 const CONTRACT_LABEL = { sense_pressupost: ['Sense pressupost', 'grey'], pressupost_emes: ['Pressupost emès', 'warn'], pendent_pagament: ['Pendent de pagament', 'warn'], pagat: ['Pagat · pendent d\'alta', 'ok'], rebut_emes: ['Alta confirmada · factura emesa', 'ok'] };
-const contractChip = (s) => chip(...(CONTRACT_LABEL[s] ?? [s, 'grey']));
+const contractChip = (s) => { const [l, c] = CONTRACT_LABEL[s] ?? [s, 'grey']; return chip(t(l), c); };
 const STATUS_LABEL = { pendent: 'Pendent', pujat: 'Pujat', validat: 'Validat', caducat: 'Caducat' };
 const STATUS_CLASS = { pendent: 'grey', pujat: 'warn', validat: 'ok', caducat: 'bad' };
 const DOC_SHORT = { identitat_infant: 'DNI/identitat', cat_salut: 'CatSalut', monoparental: 'Monoparental' };
@@ -57,14 +60,14 @@ function toast(msg, bad = false) {
 
 class ApiError extends Error {
   constructor(status, err) {
-    super(err?.message ?? 'Error de xarxa');
+    super(t(err?.message ?? 'Error de xarxa'));
     this.status = status;
     this.code = err?.code;
     this.details = err?.details;
   }
 }
 async function api(method, url, body) {
-  const opts = { method, headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' };
+  const opts = { method, headers: { 'X-Requested-With': 'fetch', 'X-Lang': getLang() }, credentials: 'same-origin' };
   if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
@@ -88,20 +91,20 @@ const go = (hash) => {
 // ---------------------------------------------------------------- disseny general
 function layout(content, { wide = false } = {}) {
   const u = state.user;
-  const links = !u ? [] : u.role === 'admin' ? [['#/admin', t('Inscripcions')], ['#/admin/tarifes', t('Tarifes i configuració')], ['#/admin/audit', t('Auditoria')]] : [['#/', t('Les meves inscripcions')], ['#/account', 'El meu compte']];
+  const links = !u ? [] : u.role === 'admin' ? [['#/admin', t(t('Inscripcions'))], ['#/admin/tarifes', t('Tarifes i configuració')], ['#/admin/audit', t('Auditoria')]] : [['#/', t(t('Les meves inscripcions'))], ['#/account', t('El meu compte')]];
   const hash = (location.hash || '#/').split('?')[0];
   const activeHref = links.map(([href]) => href).filter((href) => hash === href || (href !== '#/' && hash.startsWith(href + '/'))).sort((x, y) => y.length - x.length)[0] ?? (hash.startsWith('#/i/') ? '#/' : null);
   const hero = !u && /^#\/(login|register|forgot|reset)/.test(hash)
-    ? h('section', { class: 'hero' }, h('span', { class: 'tag' }, t('Inscripcions obertes')), h('h1', {}, t('Casals d\'estiu RocRoi')), h('p', {}, t('Natura, aventura i diversió. Inscriu-te en pocs passos.')))
+    ? h('section', { class: 'hero' }, h('span', { class: 'tag' }, t(t('Inscripcions obertes'))), h('h1', {}, t('Casals d\'estiu RocRoi')), h('p', {}, t('Natura, aventura i diversió. Inscriu-te en pocs passos.')))
     : null;
   return h('div', {},
     h('header', { class: 'top' },
-      h('a', { class: 'brand', href: u?.role === 'admin' ? '#/admin' : '#/' }, brandLogo(), t('Casals d\'estiu')),
+      h('a', { class: 'brand', href: u?.role === 'admin' ? '#/admin' : '#/' }, brandLogo(), t(t('Casals d\'estiu'))),
       h('nav', {}, links.map(([href, label]) => h('a', { href, class: href === activeHref ? 'active' : '' }, label))),
       u && h('span', { class: 'who' }, u.email, u.role === 'admin' ? ' (admin)' : ''),
-      h('select', { class: 'lang-sel', 'aria-label': t('Idioma'), onchange: (e) => { setLang(e.target.value); render(); } },
+      h('select', { class: 'lang-sel', 'aria-label': t(t('Idioma')), onchange: (e) => { setLang(e.target.value); render(); } },
         LANG_OPTIONS.map(([c, label]) => h('option', { value: c, selected: c === getLang() }, label))),
-      u && h('button', { class: 'secondary small', onclick: logout }, t('Surt'))),
+      u && h('button', { class: 'secondary small', onclick: logout }, t(t('Surt')))),
     hero,
     h('main', { class: wide ? 'wide' : '' }, content));
 }
@@ -220,7 +223,7 @@ function makeCtx(rec, { isAdmin = false } = {}) {
   ctx.changed = () => {
     ctx.version++;
     ctx.dirty = true;
-    setStatus('Canvis pendents de desar…');
+    setStatus(t('Canvis pendents de desar…'));
     clearTimeout(ctx.timer);
     ctx.timer = setTimeout(save, 900);
   };
@@ -253,14 +256,14 @@ function makeCtx(rec, { isAdmin = false } = {}) {
     clearTimeout(ctx.timer);
     ctx.inflight = true;
     const sent = ctx.version;
-    setStatus('Desant…');
+    setStatus(t('Desant…'));
     try {
       const { inscription } = await api('PATCH', `/api/inscriptions/${ctx.rec.id}`, buildPatch());
       ctx.dirty = sent !== ctx.version;
       ctx.applyServer(inscription, sent);
-      setStatus(`Desat ✓ ${new Date().toLocaleTimeString('ca-ES', { hour: '2-digit', minute: '2-digit' })}`);
+      setStatus(`${t('Desat ✓ ')}${new Date().toLocaleTimeString('ca-ES', { hour: '2-digit', minute: '2-digit' })}`);
     } catch (e) {
-      setStatus(`No s'ha pogut desar: ${e.message}`, true);
+      setStatus(`${t("No s'ha pogut desar: ")}${e.message}`, true);
       if (e.details?.errors) { ctx.errors = e.details.errors; ctx.rerender(); }
     } finally {
       ctx.inflight = false;
@@ -286,13 +289,13 @@ function econContent(e) {
   const row = (l, v, cls = '') => [h('div', { class: cls }, l), h('div', { class: `num ${cls}` }, fmtEur(v))];
   return [
     h('div', { class: 'econ' },
-      row('Matins', e.suma_matins), row('Tardes', e.suma_tardes), row('Dinars', e.suma_dinars),
-      e.suma_extres ? row('Extres', e.suma_extres) : null,
-      e.descompte_tot_dia ? row('Descompte «tot el dia»', -e.descompte_tot_dia) : null,
-      e.dte_percentatge ? row(`Descompte (${e.dte_percentatge}%)`, -e.descompte) : null,
-      row('Total', e.valor_total, 'total'), row('Pagat', e.imports_pagats), row('Pendent de pagament', e.pendent_de_pagament, 'pend')),
-    e.tarifa_label ? h('div', { class: 'muted small' }, `Tarifa aplicada: ${e.tarifa_label}`, e.congelat ? ' (fixada en acceptar el pressupost)' : e.tarifa_until ? ` (fins al ${fmtDate(e.tarifa_until)})` : '', e.tarifa_manual ? ' · assignada per l\'organització' : '') : null,
-    e.tarifes_pendents ? h('div', { class: 'note' }, 'Hi ha setmanes o tipus de casal sense tarifa configurada (p. ex. Summer Camp): l\'import mostrat no els inclou. L\'organització els haurà de confirmar.') : null,
+      row(t('Matins'), e.suma_matins), row(t('Tardes'), e.suma_tardes), row(t('Dinars'), e.suma_dinars),
+      e.suma_extres ? row(t('Extres'), e.suma_extres) : null,
+      e.descompte_tot_dia ? row(t('Descompte «tot el dia»'), -e.descompte_tot_dia) : null,
+      e.dte_percentatge ? row(`${t('Descompte (')}${e.dte_percentatge}%)`, -e.descompte) : null,
+      row(t('Total'), e.valor_total, 'total'), row(t('Pagat'), e.imports_pagats), row(t('Pendent de pagament'), e.pendent_de_pagament, 'pend')),
+    e.tarifa_label ? h('div', { class: 'muted small' }, `Tarifa aplicada: ${e.tarifa_label}`, e.congelat ? t(' (fixada en acceptar el pressupost)') : e.tarifa_until ? ` (fins al ${fmtDate(e.tarifa_until)})` : '', e.tarifa_manual ? t(' · assignada per l\'organització') : '') : null,
+    e.tarifes_pendents ? h('div', { class: 'note' }, t('Hi ha setmanes o tipus de casal sense tarifa configurada (p. ex. Summer Camp): l\'import mostrat no els inclou. L\'organització els haurà de confirmar.')) : null,
   ];
 }
 function econBox(ctx) {
@@ -305,43 +308,43 @@ function econBox(ctx) {
 function stepTutor(ctx) {
   const datalistId = `${ctx.uid}-how`;
   return h('div', {},
-    h('div', { class: 'row' }, fText(ctx, 'tutor.tutor_nom', 'Nom', { req: true, autocomplete: 'given-name' }), fText(ctx, 'tutor.tutor_cognoms', 'Cognoms', { req: true, autocomplete: 'family-name' })),
-    h('div', { class: 'row' }, fText(ctx, 'tutor.telefon_1', 'Telèfon', { type: 'tel', req: true, autocomplete: 'tel' }), fText(ctx, 'tutor.telefon_2', 'Telèfon 2 (opcional)', { type: 'tel' })),
-    fText(ctx, 'tutor.email', 'Correu electrònic', { type: 'email', req: true, disabled: !ctx.isAdmin, hint: ctx.isAdmin ? '' : 'Vinculat al teu compte.' }),
-    fText(ctx, 'tutor.adreca_carrer', 'Adreça (carrer i número)', { req: true, autocomplete: 'address-line1' }),
-    fText(ctx, 'tutor.adreca_linia_2', 'Adreça, línia 2 (opcional)', { autocomplete: 'address-line2' }),
+    h('div', { class: 'row' }, fText(ctx, 'tutor.tutor_nom', t('Nom'), { req: true, autocomplete: 'given-name' }), fText(ctx, 'tutor.tutor_cognoms', t('Cognoms'), { req: true, autocomplete: 'family-name' })),
+    h('div', { class: 'row' }, fText(ctx, 'tutor.telefon_1', t('Telèfon'), { type: 'tel', req: true, autocomplete: 'tel' }), fText(ctx, 'tutor.telefon_2', t('Telèfon 2 (opcional)'), { type: 'tel' })),
+    fText(ctx, 'tutor.email', t('Correu electrònic'), { type: 'email', req: true, disabled: !ctx.isAdmin, hint: ctx.isAdmin ? '' : t('Vinculat al teu compte.') }),
+    fText(ctx, 'tutor.adreca_carrer', t('Adreça (carrer i número)'), { req: true, autocomplete: 'address-line1' }),
+    fText(ctx, 'tutor.adreca_linia_2', t('Adreça, línia 2 (opcional)'), { autocomplete: 'address-line2' }),
     h('div', { class: 'row' },
-      fText(ctx, 'tutor.adreca_ciutat', 'Ciutat', { req: true, autocomplete: 'address-level2' }),
-      fText(ctx, 'tutor.adreca_codi_postal', 'Codi postal', { req: true, maxlength: 5, autocomplete: 'postal-code' }),
-      fSelect(ctx, 'tutor.adreca_provincia', 'Província', PROVINCES, { req: true })),
-    fText(ctx, 'participant.tutor_nif', 'NIF / DNI del tutor (per a la factura, opcional)', { autocomplete: 'off', hint: 'Si el deixes en blanc, la factura anirà només amb el teu nom i adreça.' }),
-    h('datalist', { id: datalistId }, HOW_KNOWN.map((o) => h('option', { value: o }))),
-    fText(ctx, 'tutor.com_ens_has_conegut', 'Com ens has conegut?', { list: datalistId }));
+      fText(ctx, 'tutor.adreca_ciutat', t('Ciutat'), { req: true, autocomplete: 'address-level2' }),
+      fText(ctx, 'tutor.adreca_codi_postal', t('Codi postal'), { req: true, maxlength: 5, autocomplete: 'postal-code' }),
+      fSelect(ctx, 'tutor.adreca_provincia', t('Província'), PROVINCES, { req: true })),
+    fText(ctx, 'participant.tutor_nif', t('NIF / DNI del tutor (per a la factura, opcional)'), { autocomplete: 'off', hint: t('Si el deixes en blanc, la factura anirà només amb el teu nom i adreça.') }),
+    h('datalist', { id: datalistId }, HOW_KNOWN.map((o) => h('option', { value: o }, t(o)))),
+    fText(ctx, 'tutor.com_ens_has_conegut', t('Com ens has conegut?'), { list: datalistId }));
 }
 
 function stepParticipant(ctx) {
   const p = ctx.rec.participant;
   return h('div', {},
-    h('div', { class: 'row' }, fText(ctx, 'participant.infant_nom', 'Nom de l\'infant / jove', { req: true }), fText(ctx, 'participant.infant_cognoms', 'Cognoms', { req: true })),
+    h('div', { class: 'row' }, fText(ctx, 'participant.infant_nom', t('Nom de l\'infant / jove'), { req: true }), fText(ctx, 'participant.infant_cognoms', t('Cognoms'), { req: true })),
     h('div', { class: 'row' },
-      fText(ctx, 'participant.data_naixement', 'Data de naixement', { type: 'date', req: true }),
-      fSelect(ctx, 'participant.sexe', 'Sexe', Object.entries(SEXE_LABEL), { req: true })),
+      fText(ctx, 'participant.data_naixement', t('Data de naixement'), { type: 'date', req: true }),
+      fSelect(ctx, 'participant.sexe', t('Sexe'), Object.entries(SEXE_LABEL).map(([k, v]) => [k, t(v)]), { req: true })),
     h('div', { class: 'row' },
-      fSelect(ctx, 'participant.talla_samarreta', 'Talla de samarreta', state.catalog.shirt_sizes, { req: true })),
+      fSelect(ctx, 'participant.talla_samarreta', t('Talla de samarreta'), state.catalog.shirt_sizes, { req: true })),
     h('div', { class: 'row' },
-      fText(ctx, 'participant.dni_nie', 'DNI / NIE', { hint: `Obligatori a partir de ${state.catalog.min_age_dni_required} anys.`, maxlength: 12 }),
-      fText(ctx, 'participant.num_cat_salut', 'Número de targeta CatSalut', { req: true })),
-    fText(ctx, 'participant.escola_i_curs', 'Escola i curs', { req: true }),
-    fYesNo(ctx, 'participant.te_malaltia', 'Alguna malaltia a informar als monitors del casal?'),
-    p.te_malaltia === true ? fArea(ctx, 'participant.malaltia_detall', 'Indica la malaltia, al·lèrgia o tractament', { req: true }) : null,
+      fText(ctx, 'participant.dni_nie', t('DNI / NIE'), { hint: `${t('Obligatori a partir de ')}${state.catalog.min_age_dni_required}${t(' anys.')}`, maxlength: 12 }),
+      fText(ctx, 'participant.num_cat_salut', t('Número de targeta CatSalut'), { req: true })),
+    fText(ctx, 'participant.escola_i_curs', t('Escola i curs'), { req: true }),
+    fYesNo(ctx, 'participant.te_malaltia', t('Alguna malaltia a informar als monitors del casal?')),
+    p.te_malaltia === true ? fArea(ctx, 'participant.malaltia_detall', t('Indica la malaltia, al·lèrgia o tractament'), { req: true }) : null,
     h('div', { class: 'row' },
-      fYesNo(ctx, 'participant.cartilla_vacunacio_dia', 'Té la cartilla de vacunació al dia?'),
-      fYesNo(ctx, 'participant.sap_nedar', 'Sap nedar?'),
-      fYesNo(ctx, 'participant.apte_esport', 'És apte per fer esport?')),
-    fYesNo(ctx, 'participant.ve_amb_grup', 'Ve amb un grup?', { req: false }),
+      fYesNo(ctx, 'participant.cartilla_vacunacio_dia', t('Té la cartilla de vacunació al dia?')),
+      fYesNo(ctx, 'participant.sap_nedar', t('Sap nedar?')),
+      fYesNo(ctx, 'participant.apte_esport', t('És apte per fer esport?'))),
+    fYesNo(ctx, 'participant.ve_amb_grup', t('Ve amb un grup?'), { req: false }),
     p.ve_amb_grup === true ? [
-      fText(ctx, 'participant.nom_grup', 'Nom del grup', { req: true }),
-      h('div', { class: 'note info' }, 'Es farà tot el possible per agrupar els infants que vinguin amb grup però no es pot garantitzar al 100% degut a la situació actual.'),
+      fText(ctx, 'participant.nom_grup', t('Nom del grup'), { req: true }),
+      h('div', { class: 'note info' }, t('Es farà tot el possible per agrupar els infants que vinguin amb grup però no es pot garantitzar al 100% degut a la situació actual.')),
     ] : null);
 }
 
@@ -352,18 +355,18 @@ function stepLogistics(ctx) {
     const rows = l.adults_autoritzats;
     const cell = (i, key, ph) => h('input', { type: 'text', placeholder: ph, value: rows[i][key] ?? '', maxlength: 150, oninput: (e) => { rows[i][key] = e.target.value; ctx.changed(); } });
     return h('div', { class: 'fieldset' + (err ? ' err' : '') },
-      h('h3', {}, 'Adults autoritzats a recollir l\'infant (màxim 3, per ordre de prioritat)'),
+      h('h3', {}, t('Adults autoritzats a recollir l\'infant (màxim 3, per ordre de prioritat)')),
       rows.map((_, i) => h('div', { class: 'row' },
-        h('div', {}, h('div', { class: 'small muted' }, `Prioritat ${i + 1}`), cell(i, 'nom_complet', 'Nom complet')),
-        h('div', {}, h('div', { class: 'small muted' }, 'DNI'), cell(i, 'dni', 'DNI / NIE')),
-        h('div', {}, h('div', { class: 'small muted' }, 'Relació'), cell(i, 'relacio', 'Pare, àvia, oncle…')),
-        h('div', { class: 'row tight' }, h('button', { class: 'secondary small', type: 'button', onclick: () => { rows.splice(i, 1); ctx.changed(); ctx.rerender(); } }, 'Treu')))),
-      rows.length < 3 ? h('button', { class: 'secondary small', type: 'button', onclick: () => { rows.push({ nom_complet: '', dni: '', relacio: '' }); ctx.rerender(); } }, '+ Afegeix adult') : null,
+        h('div', {}, h('div', { class: 'small muted' }, `Prioritat ${i + 1}`), cell(i, 'nom_complet', t('Nom complet'))),
+        h('div', {}, h('div', { class: 'small muted' }, t('DNI')), cell(i, 'dni', t('DNI / NIE'))),
+        h('div', {}, h('div', { class: 'small muted' }, t('Relació')), cell(i, 'relacio', t('Pare, àvia, oncle…'))),
+        h('div', { class: 'row tight' }, h('button', { class: 'secondary small', type: 'button', onclick: () => { rows.splice(i, 1); ctx.changed(); ctx.rerender(); } }, t('Treu'))))),
+      rows.length < 3 ? h('button', { class: 'secondary small', type: 'button', onclick: () => { rows.push({ nom_complet: '', dni: '', relacio: '' }); ctx.rerender(); } }, t('+ Afegeix adult')) : null,
       err ? h('div', { class: 'errmsg' }, err) : null);
   };
   return h('div', {},
-    fYesNo(ctx, 'logistics.servei_acollida', 'Servei d\'acollida?', { hint: 'Opció d\'acollida de 8h a 9h totalment gratuïta.' }),
-    fYesNo(ctx, 'logistics.pot_marxar_sol', 'L\'infant pot marxar a casa sense cap adult responsable?'),
+    fYesNo(ctx, 'logistics.servei_acollida', t('Servei d\'acollida?'), { hint: t('Opció d\'acollida de 8h a 9h totalment gratuïta.') }),
+    fYesNo(ctx, 'logistics.pot_marxar_sol', t('L\'infant pot marxar a casa sense cap adult responsable?')),
     l.pot_marxar_sol === false ? adultsEditor() : null);
 }
 
@@ -383,7 +386,7 @@ function stepCalendar(ctx) {
   const dayList = () => {
     const full = new Set(c.dinar_setmanes_completes);
     return h('fieldset', { class: 'fieldset' + (ctx.errors['calendar.dinar_setmanes_completes'] ? ' err' : '') },
-      h('legend', {}, 'Dies solts de dinar (fora de setmanes completes)'),
+      h('legend', {}, t('Dies solts de dinar (fora de setmanes completes)')),
       cat.weeks.filter((w) => !full.has(w.id)).map((w) => {
         const n = c.dinar_dies_concrets.filter((d) => d >= w.start && d <= w.end).length;
         const details = h('details', {}, h('summary', {}, w.label, n ? ` — ${n} dia${n > 1 ? 's' : ''}` : ''),
@@ -403,17 +406,17 @@ function stepCalendar(ctx) {
   };
   ctx.rerenderKeepOpen = (weekId) => { ctx.openWeek = weekId; ctx.rerender(); };
   return h('div', {},
-    h('h3', {}, 'Matí'),
-    fSelect(ctx, 'calendar.tipus_casal', 'Tipus de casal (general)', cat.casal_types, { hint: 'Pots canviar el tipus d\'una setmana concreta amb el desplegable que apareix en marcar-la.', rerender: false }),
+    h('h3', {}, t('Matí')),
+    fSelect(ctx, 'calendar.tipus_casal', t('Tipus de casal (general)'), cat.casal_types, { hint: t('Pots canviar el tipus d\'una setmana concreta amb el desplegable que apareix en marcar-la.'), rerender: false }),
     ctx.errors['calendar.tipus_casal'] ? h('div', { class: 'errmsg' }, ctx.errors['calendar.tipus_casal']) : null,
-    fWeeks(ctx, 'calendar.setmanes_mati', 'Setmanes de matí', { perWeekType: true }),
-    h('h3', {}, 'Tarda'),
-    fWeeks(ctx, 'calendar.setmanes_tarda', 'Setmanes de tarda'),
-    h('h3', {}, 'Servei de dinar'),
-    fYesNo(ctx, 'calendar.requereix_dinar', 'Necessites servei de dinar?', { hint: `Preus del servei de dinar: 1 setmana: ${cat.lunch.per_week}€; 1 dia: ${cat.lunch.per_day}€.` }),
-    c.requereix_dinar === true ? [fWeeks(ctx, 'calendar.dinar_setmanes_completes', 'Setmanes completes de dinar'), dayList()] : null,
-    cat.extras?.length ? [h('h3', {}, 'Extres'),
-      h('fieldset', { class: 'fieldset' }, h('legend', {}, 'Afegeix al pressupost'),
+    fWeeks(ctx, 'calendar.setmanes_mati', t('Setmanes de matí'), { perWeekType: true }),
+    h('h3', {}, t('Tarda')),
+    fWeeks(ctx, 'calendar.setmanes_tarda', t('Setmanes de tarda')),
+    h('h3', {}, t('Servei de dinar')),
+    fYesNo(ctx, 'calendar.requereix_dinar', t('Necessites servei de dinar?'), { hint: `${t('Preus del servei de dinar: 1 setmana: ')}${cat.lunch.per_week}${t('€; 1 dia: ')}${cat.lunch.per_day}€.` }),
+    c.requereix_dinar === true ? [fWeeks(ctx, 'calendar.dinar_setmanes_completes', t('Setmanes completes de dinar')), dayList()] : null,
+    cat.extras?.length ? [h('h3', {}, t('Extres')),
+      h('fieldset', { class: 'fieldset' }, h('legend', {}, t('Afegeix al pressupost')),
         h('div', { class: 'choices' }, cat.extras.map((x) => h('label', {},
           h('input', { type: 'checkbox', checked: (c.extras ?? []).includes(x.id), onchange: (e) => {
             const set = new Set(c.extras ?? []);
@@ -421,8 +424,8 @@ function stepCalendar(ctx) {
             c.extras = [...set];
             ctx.changed();
             ctx.rerender();
-          } }), ` ${x.label} — ${x.price} €${x.unit === 'setmana' ? ' per setmana' : ''}`))))] : null,
-    h('div', { class: 'card' }, h('h3', {}, 'Resum econòmic'), econBox(ctx)));
+          } }), ` ${x.label} — ${x.price} €${x.unit === 'setmana' ? t(' per setmana') : ''}`))))] : null,
+    h('div', { class: 'card' }, h('h3', {}, t('Resum econòmic')), econBox(ctx)));
 }
 
 // ---------------------------------------------------------------- documents
@@ -431,12 +434,12 @@ function openPreview(ctx, key, file) {
   const close = () => bg.remove();
   const body = file.mime === 'application/pdf' ? h('iframe', { src: url, title: file.original_name }) : h('img', { src: url, alt: file.original_name });
   const bg = h('div', { class: 'modal-bg', onclick: (e) => e.target === bg && close() },
-    h('div', { class: 'modal' }, h('div', { class: 'bar' }, h('strong', {}, file.original_name), h('div', { class: 'row tight' }, h('a', { class: 'btn secondary small', href: `${url}?download=1` }, 'Descarrega'), h('button', { class: 'small', onclick: close }, 'Tanca'))), body));
+    h('div', { class: 'modal' }, h('div', { class: 'bar' }, h('strong', {}, file.original_name), h('div', { class: 'row tight' }, h('a', { class: 'btn secondary small', href: `${url}?download=1` }, t('Descarrega')), h('button', { class: 'small', onclick: close }, t('Tanca')))), body));
   document.body.append(bg);
 }
 
 async function uploadFile(ctx, key, file, expires) {
-  if (file.size > state.catalog.max_upload_bytes) return toast(`El fitxer supera el límit de ${fmtSize(state.catalog.max_upload_bytes)}`, true);
+  if (file.size > state.catalog.max_upload_bytes) return toast(`${t('El fitxer supera el límit de ')}${fmtSize(state.catalog.max_upload_bytes)}`, true);
   const res = await fetch(`/api/inscriptions/${ctx.rec.id}/docs/${key}`, {
     method: 'PUT', credentials: 'same-origin',
     headers: { 'X-Requested-With': 'fetch', 'X-Filename': encodeURIComponent(file.name), 'Content-Type': file.type || 'application/octet-stream', ...(expires ? { 'X-Expires': expires } : {}) },
@@ -453,23 +456,23 @@ function stepDocs(ctx) {
   const reloadDraw = async () => { await ctx.reload(); ctx.rerender(); };
   const fileRow = (d, f) => h('div', { class: 'filechip' },
     h('span', {}, f.original_name, ' ', h('span', { class: 'muted' }, `(${fmtSize(f.size)})`)),
-    f.expired ? chip('Caducat', 'bad') : chip(STATUS_LABEL[f.status] ?? f.status, STATUS_CLASS[f.status] ?? 'grey'),
-    d.expires ? h('label', { class: 'small' }, 'Caduca: ', h('input', {
+    f.expired ? chip(t('Caducat'), 'bad') : chip(t(STATUS_LABEL[f.status] ?? f.status), STATUS_CLASS[f.status] ?? 'grey'),
+    d.expires ? h('label', { class: 'small' }, t('Caduca: '), h('input', {
       type: 'date', value: f.expires_at ?? '', class: 'inline-date',
       onchange: async (e) => {
         if (!e.target.value) return;
         try {
           const res = await api('PATCH', `/api/inscriptions/${r.id}/docs/${d.key}/${f.id}`, { expires_at: e.target.value });
-          toast(res.expired ? 'Data desada: el document continua caducat' : 'Data de caducitat desada', res.expired);
+          toast(res.expired ? t('Data desada: el document continua caducat') : t('Data de caducitat desada'), res.expired);
           await reloadDraw();
         } catch (err) { toast(err.message, true); }
       },
     })) : null,
-    h('button', { class: 'secondary small', type: 'button', onclick: () => openPreview(ctx, d.key, f) }, 'Veure'),
-    h('a', { class: 'btn secondary small', href: `/api/inscriptions/${r.id}/docs/${d.key}/${f.id}?download=1` }, 'Descarrega'),
+    h('button', { class: 'secondary small', type: 'button', onclick: () => openPreview(ctx, d.key, f) }, t('Veure')),
+    h('a', { class: 'btn secondary small', href: `/api/inscriptions/${r.id}/docs/${d.key}/${f.id}?download=1` }, t('Descarrega')),
     ctx.isAdmin ? h('button', {
       class: 'secondary small', type: 'button', disabled: f.expired && f.status !== 'validat',
-      title: f.expired && f.status !== 'validat' ? 'Document caducat: no es pot validar' : '',
+      title: f.expired && f.status !== 'validat' ? t('Document caducat: no es pot validar') : '',
       onclick: () => validate(d.key, f),
     }, f.status === 'validat' ? 'Desvalida' : 'Valida') : null,
     h('button', { class: 'danger small', type: 'button', onclick: () => remove(d.key, f) }, 'Elimina'));
@@ -480,7 +483,7 @@ function stepDocs(ctx) {
     } catch (e) { toast(e.message, true); }
   }
   async function remove(key, f) {
-    if (!confirm(`Vols eliminar "${f.original_name}"?`)) return;
+    if (!confirm(`${t('Vols eliminar "')}${f.original_name}${t('"?')}`)) return;
     try {
       await api('DELETE', `/api/inscriptions/${r.id}/docs/${key}/${f.id}`);
       await reloadDraw();
@@ -493,7 +496,7 @@ function stepDocs(ctx) {
       const chosen = [...e.target.files];
       const exp = ctx.pendingExp[d.key];
       if (d.expires && !exp) {
-        toast('Indica primer la data de caducitat del document', true);
+        toast(t('Indica primer la data de caducitat del document'), true);
         e.target.value = '';
         return;
       }
@@ -501,28 +504,28 @@ function stepDocs(ctx) {
       for (const f of chosen) {
         try {
           const up = await uploadFile(ctx, d.key, f, exp);
-          up.expired ? toast('Document pujat, però està caducat: cal un document vigent', true) : toast('Fitxer pujat');
+          up.expired ? toast(t('Document pujat, però està caducat: cal un document vigent'), true) : toast(t('Fitxer pujat'));
         } catch (err) { toast(err.message, true); }
       }
       delete ctx.pendingExp[d.key];
       await reloadDraw();
     } });
-    const dateIn = d.expires ? h('label', { class: 'field' + (st === 'pendent' || st === 'caducat' ? '' : '') }, 'Data de caducitat del document ', h('span', { class: 'req' }, '*'),
+    const dateIn = d.expires ? h('label', { class: 'field' + (st === 'pendent' || st === 'caducat' ? '' : '') }, t('Data de caducitat del document '), h('span', { class: 'req' }, '*'),
       h('input', { type: 'date', class: 'inline-date', value: ctx.pendingExp[d.key] ?? '', oninput: (e) => (ctx.pendingExp[d.key] = e.target.value) }),
-      h('div', { class: 'hint' }, 'Surt escrita al propi document. Indica-la abans de triar el fitxer.')) : null;
+      h('div', { class: 'hint' }, t('Surt escrita al propi document. Indica-la abans de triar el fitxer.'))) : null;
     const required = r.required_docs.includes(d.key);
     return h('div', { class: 'docrow' },
-      h('div', { class: 'label' }, h('strong', {}, d.label), ' ', required ? chip('Obligatori', 'bad') : chip(d.key === 'fitxa_salut' && r.participant.te_malaltia === true ? 'Recomanat' : 'Opcional', 'grey'), ' ', chip(STATUS_LABEL[st], STATUS_CLASS[st])),
+      h('div', { class: 'label' }, h('strong', {}, d.label), ' ', required ? chip(t('Obligatori'), 'bad') : chip(d.key === 'fitxa_salut' && r.participant.te_malaltia === true ? t('Recomanat') : t('Opcional'), 'grey'), ' ', chip(STATUS_LABEL[st], STATUS_CLASS[st])),
       h('div', { class: 'files' }, files.map((f) => fileRow(d, f)), dateIn,
-        h('label', { class: 'small muted' }, files.length && !d.multiple ? 'Substitueix per: ' : d.multiple ? 'Afegeix un fitxer: ' : 'Puja el fitxer: ', input)));
+        h('label', { class: 'small muted' }, files.length && !d.multiple ? t('Substitueix per: ') : d.multiple ? t('Afegeix un fitxer: ') : t('Puja el fitxer: '), input)));
   };
   const visible = state.catalog.docs.filter((d) => d.key !== 'monoparental' || r.es_familia_monoparental === true);
   const expired = r.docs_caducats ?? [];
   return h('div', {},
-    expired.length ? h('div', { class: 'note bad' }, h('strong', {}, '⚠ Document caducat: '), expired.map((k) => DOC_SHORT[k] ?? k).join(', '),
-      '. Cal pujar-ne un de vigent amb la nova data de caducitat (o corregir la data si s\'havia escrit malament).') : null,
-    h('div', { class: 'note info' }, 'Formats: PDF, JPG o PNG, màxim ', fmtSize(state.catalog.max_upload_bytes), ' per fitxer. Els documents es guarden xifrats i només els pot veure la teva família i l\'organització.'),
-    fYesNo(ctx, 'es_familia_monoparental', 'Família monoparental?', { hint: 'Si ho és, podràs adjuntar el document acreditatiu per optar al 10% de descompte (validat per l\'organització).' }),
+    expired.length ? h('div', { class: 'note bad' }, h('strong', {}, t('⚠ Document caducat: ')), expired.map((k) => t(DOC_SHORT[k] ?? k)).join(', '),
+      t('. Cal pujar-ne un de vigent amb la nova data de caducitat (o corregir la data si s\'havia escrit malament).')) : null,
+    h('div', { class: 'note info' }, t('Formats: PDF, JPG o PNG, màxim '), fmtSize(state.catalog.max_upload_bytes), t(' per fitxer. Els documents es guarden xifrats i només els pot veure la teva família i l\'organització.')),
+    fYesNo(ctx, 'es_familia_monoparental', t('Família monoparental?'), { hint: t('Si ho és, podràs adjuntar el document acreditatiu per optar al 10% de descompte (validat per l\'organització).') }),
     visible.map(row));
 }
 
@@ -536,26 +539,26 @@ async function dashboardView() {
     } catch (e) { toast(e.message, true); }
   };
   const card = (i) => {
-    const name = [i.participant.infant_nom, i.participant.infant_cognoms].filter(Boolean).join(' ') || 'Inscripció sense nom';
+    const name = [i.participant.infant_nom, i.participant.infant_cognoms].filter(Boolean).join(' ') || t('Inscripció sense nom');
     const e = i.economy;
     const missing = i.required_docs.filter((k) => i.doc_status[k] === 'pendent').length;
     const expired = i.docs_caducats.length;
     return h('div', { class: 'card child-card' },
       h('div', {},
-        h('h3', {}, name, ' ', i.status === 'submitted' ? chip('Enviada', 'ok') : chip('Esborrany', 'grey')),
+        h('h3', {}, name, ' ', i.status === 'submitted' ? chip(t('Enviada'), 'ok') : chip(t('Esborrany'), 'grey')),
         h('div', { class: 'muted small' }, `${new Set([...i.calendar.setmanes_mati, ...i.calendar.setmanes_tarda]).size} setmanes de casal · Total ${fmtEur(e.valor_total)} · Pagat ${fmtEur(e.imports_pagats)} · `, h('strong', {}, `Pendent ${fmtEur(e.pendent_de_pagament)}`)),
         h('div', {},
-          expired ? chip(`⚠ ${i.docs_caducats.map((k) => DOC_SHORT[k] ?? k).join(', ')}: caducat`, 'bad') : null, ' ',
-          missing ? chip(`${missing} document${missing > 1 ? 's' : ''} pendent${missing > 1 ? 's' : ''}`, 'warn') : expired ? null : chip('Documentació completa', 'ok'), ' ', contractChip(i.contract.status))),
+          expired ? chip(`⚠ ${i.docs_caducats.map((k) => t(DOC_SHORT[k] ?? k)).join(', ')}: caducat`, 'bad') : null, ' ',
+          missing ? chip(`${missing} ${missing > 1 ? t('documents pendents') : t('document pendent')}`, 'warn') : expired ? null : chip(t('Documentació completa'), 'ok'), ' ', contractChip(i.contract.status))),
       h('div', { class: 'row tight' },
-        h('a', { class: 'btn', href: `#/i/${i.id}${i.contract.unlocked && i.contract.status !== 'rebut_emes' ? '?s=6' : ''}` }, i.status === 'submitted' ? (i.contract.unlocked ? 'Contractar / veure' : 'Veure / editar') : 'Continua'),
+        h('a', { class: 'btn', href: `#/i/${i.id}${i.contract.unlocked && i.contract.status !== 'rebut_emes' ? '?s=6' : ''}` }, i.status === 'submitted' ? (i.contract.unlocked ? t('Contractar / veure') : t('Veure / editar')) : t('Continua')),
         h('button', { class: 'danger small', onclick: async () => {
-          if (!confirm(`Eliminar la inscripció de ${name}? Aquesta acció no es pot desfer.`)) return;
+          if (!confirm(`${t('Eliminar la inscripció de ')}${name}${t('? Aquesta acció no es pot desfer.')}`)) return;
           try { await api('DELETE', `/api/inscriptions/${i.id}`); render(); } catch (err) { toast(err.message, true); }
         } }, 'Elimina')));
   };
   mount(layout(h('div', {},
-    h('div', { class: 'spread' }, h('h1', {}, 'Les meves inscripcions'), h('button', { class: 'accent', onclick: create }, '+ Afegir participant')),
+    h('div', { class: 'spread' }, h('h1', {}, t('Les meves inscripcions')), h('button', { class: 'accent', onclick: create }, t('+ Afegir participant'))),
     inscriptions.length ? inscriptions.map(card) : h('div', { class: 'card' }, h('p', {}, 'Encara no has inscrit ningú. Prem "Afegir participant" per començar; cada infant té la seva inscripció (germans: un per cada infant). Es desa automàticament i la pots acabar quan vulguis.')))));
 }
 
@@ -574,11 +577,11 @@ async function wizardView(id, step) {
     const fns = [stepTutor, stepParticipant, stepLogistics, stepDocs, stepReview, stepContract];
     ctx.ecoBoxes = [];
     body.replaceChildren(
-      h('div', { class: 'card' }, h('h2', {}, `${cur + 1}. ${STEPS[cur]}`), fns[cur](ctx)),
+      h('div', { class: 'card' }, h('h2', {}, `${cur + 1}. ${t(STEPS[cur])}`), fns[cur](ctx)),
       h('div', { class: 'spread' },
-        h('button', { class: 'secondary', disabled: cur === 0, onclick: async () => { await ctx.flush(); cur--; draw(); window.scrollTo(0, 0); } }, '← Enrere'),
+        h('button', { class: 'secondary', disabled: cur === 0, onclick: async () => { await ctx.flush(); cur--; draw(); window.scrollTo(0, 0); } }, t('← Enrere')),
         ctx.saveEl,
-        cur < STEPS.length - 1 ? h('button', { onclick: async () => { await ctx.flush(); cur++; draw(); window.scrollTo(0, 0); } }, 'Següent →') : h('span', {})));
+        cur < STEPS.length - 1 ? h('button', { onclick: async () => { await ctx.flush(); cur++; draw(); window.scrollTo(0, 0); } }, t('Següent →')) : h('span', {})));
   };
   ctx.rerender = draw;
 
@@ -587,21 +590,21 @@ async function wizardView(id, step) {
     const missingDocs = r.required_docs.filter((k) => r.doc_status[k] === 'pendent');
     const errs = Object.entries(c.errors);
     return h('div', {},
-      r.status === 'submitted' ? h('div', { class: 'note info' }, 'Aquesta inscripció ja està enviada. Pots seguir editant-la i pujant documents.') : null,
-      errs.length ? h('div', { class: 'note bad' }, h('strong', {}, 'Cal corregir:'), h('ul', {}, errs.map(([p, m]) => h('li', {}, m, ' ', h('button', { class: 'link', type: 'button', onclick: () => { cur = stepOfError(p); draw(); } }, '(anar-hi)'))))) : null,
-      h('h3', {}, 'Documentació'),
+      r.status === 'submitted' ? h('div', { class: 'note info' }, t('Aquesta inscripció ja està enviada. Pots seguir editant-la i pujant documents.')) : null,
+      errs.length ? h('div', { class: 'note bad' }, h('strong', {}, t('Cal corregir:')), h('ul', {}, errs.map(([p, m]) => h('li', {}, m, ' ', h('button', { class: 'link', type: 'button', onclick: () => { cur = stepOfError(p); draw(); } }, '(anar-hi)'))))) : null,
+      h('h3', {}, t('Documentació')),
       r.docs_previous?.length ? h('div', { class: 'note info' },
-        `Tenim documents vigents de l'any passat per a aquest infant (${r.docs_previous.map((k) => DOC_SHORT[k] ?? k).join(', ')}). `,
+        `${t("Tenim documents vigents de l'any passat per a aquest infant (")}${r.docs_previous.map((k) => t(DOC_SHORT[k] ?? k)).join(', ')}${t('). ')}`,
         h('button', { class: 'accent small', type: 'button', onclick: async () => {
-          try { await api('POST', `/api/inscriptions/${r.id}/docs/import-previous`, {}); toast('Documents reutilitzats'); await reloadDraw(); } catch (e) { toast(e.message, true); }
-        } }, 'Reutilitza\'ls')) : null,
-      r.docs_caducats?.length ? h('div', { class: 'note bad' }, '⚠ Document caducat: ', r.docs_caducats.map((k) => DOC_SHORT[k] ?? k).join(', '), '. Torna al pas 4 per pujar-ne un de vigent.') : null,
-      missingDocs.length ? h('div', { class: 'note' }, 'Pendent de pujar: ', missingDocs.map((k) => state.catalog.docs.find((d) => d.key === k).label).join('; '), '. Pots enviar la inscripció i pujar-los després.') : chip('Documentació obligatòria completa', 'ok'),
-      h('h3', {}, 'Consentiments'),
-      fCheck(c, 'accepta_privacitat', ['Sí, accepto la ', h('a', { href: 'https://rocroi.com/ca/politica-privacitat.html', target: '_blank', rel: 'noopener' }, 'Política de Privacitat'), ' i ', h('a', { href: 'https://rocroi.com/ca/cookies.html', target: '_blank', rel: 'noopener' }, 'cookies'), ' de rocroi.com'], { req: true }),
-      fCheck(c, 'accepta_salut', 'Dono el meu consentiment explícit al tractament de les dades de salut del menor (malalties, al·lèrgies, CatSalut, aptitud esportiva) per poder-ne garantir l\'atenció durant el casal.', { req: true }),
-      fCheck(c, 'accepta_newsletter', 'Accepto rebre comunicacions comercials i publicitat de RocRoi (casals, activitats i ofertes) per correu electrònic i que les meves dades s\'incloguin a la base de dades de contactes de l\'organització. Ho pots revocar en qualsevol moment escrivint a casal@rocroi.com. (Opcional.)'),
-      h('div', { class: 'row tight' }, h('button', { class: 'accent', type: 'button', onclick: submit }, r.status === 'submitted' ? 'Desa i torna a validar' : 'Envia la inscripció')));
+          try { await api('POST', `/api/inscriptions/${r.id}/docs/import-previous`, {}); toast(t('Documents reutilitzats')); await reloadDraw(); } catch (e) { toast(e.message, true); }
+        } }, t('Reutilitza\'ls'))) : null,
+      r.docs_caducats?.length ? h('div', { class: 'note bad' }, t('⚠ Document caducat: '), r.docs_caducats.map((k) => t(DOC_SHORT[k] ?? k)).join(', '), '. Torna al pas 4 per pujar-ne un de vigent.') : null,
+      missingDocs.length ? h('div', { class: 'note' }, t('Pendent de pujar: '), missingDocs.map((k) => state.catalog.docs.find((d) => d.key === k).label).join('; '), t('. Pots enviar la inscripció i pujar-los després.')) : chip(t('Documentació obligatòria completa'), 'ok'),
+      h('h3', {}, t('Consentiments')),
+      fCheck(c, 'accepta_privacitat', [t('Sí, accepto la '), h('a', { href: 'https://rocroi.com/ca/politica-privacitat.html', target: '_blank', rel: 'noopener' }, t('Política de Privacitat')), ' i ', h('a', { href: 'https://rocroi.com/ca/cookies.html', target: '_blank', rel: 'noopener' }, 'cookies'), t(' de rocroi.com')], { req: true }),
+      fCheck(c, 'accepta_salut', t('Dono el meu consentiment explícit al tractament de les dades de salut del menor (malalties, al·lèrgies, CatSalut, aptitud esportiva) per poder-ne garantir l\'atenció durant el casal.'), { req: true }),
+      fCheck(c, 'accepta_newsletter', t('Accepto rebre comunicacions comercials i publicitat de RocRoi (casals, activitats i ofertes) per correu electrònic i que les meves dades s\'incloguin a la base de dades de contactes de l\'organització. Ho pots revocar en qualsevol moment escrivint a casal@rocroi.com. (Opcional.)')),
+      h('div', { class: 'row tight' }, h('button', { class: 'accent', type: 'button', onclick: submit }, r.status === 'submitted' ? t('Desa i torna a validar') : t('Envia la inscripció'))));
   }
   function stepContract(c) {
     const k = c.rec.contract;
@@ -612,56 +615,56 @@ async function wizardView(id, step) {
     const lineTable = (q) => h('table', { class: 'grid' }, h('tbody', {},
       q.economy.lines.map((l) => h('tr', {}, h('td', {}, h('strong', {}, l.concept), l.detail ? h('div', { class: 'small muted' }, l.detail) : null), h('td', { class: 'num' }, fmtEur(l.amount)))),
       q.economy.descompte > 0 ? h('tr', {}, h('td', {}, `Descompte ${q.economy.dte_percentatge}%`), h('td', { class: 'num' }, fmtEur(-q.economy.descompte))) : null,
-      h('tr', {}, h('td', {}, h('strong', {}, 'TOTAL')), h('td', { class: 'num' }, h('strong', {}, fmtEur(q.economy.valor_total))))));
+      h('tr', {}, h('td', {}, h('strong', {}, t('TOTAL'))), h('td', { class: 'num' }, h('strong', {}, fmtEur(q.economy.valor_total))))));
 
     if (!k.unlocked)
-      return h('div', {}, h('p', {}, 'Per poder contractar els serveis cal haver completat:'),
+      return h('div', {}, h('p', {}, t('Per poder contractar els serveis cal haver completat:')),
         h('ul', { class: 'checklist' },
-          h('li', {}, k.requirements.info_enviada ? '✅' : '⬜', ' Dades de la inscripció enviades ', k.requirements.info_enviada ? null : h('button', { class: 'link', type: 'button', onclick: () => { cur = 4; draw(); } }, '(anar a "Resum i enviament")')),
-          h('li', {}, k.requirements.docs_completa ? '✅' : '⬜', ' Documents obligatoris pujats i vigents ', k.requirements.docs_completa ? null : h('button', { class: 'link', type: 'button', onclick: () => { cur = 3; draw(); } }, '(anar a "Documents")'))));
+          h('li', {}, k.requirements.info_enviada ? '✅' : '⬜', t(' Dades de la inscripció enviades '), k.requirements.info_enviada ? null : h('button', { class: 'link', type: 'button', onclick: () => { cur = 4; draw(); } }, '(anar a "Resum i enviament")')),
+          h('li', {}, k.requirements.docs_completa ? '✅' : '⬜', t(' Documents obligatoris pujats i vigents '), k.requirements.docs_completa ? null : h('button', { class: 'link', type: 'button', onclick: () => { cur = 3; draw(); } }, '(anar a "Documents")'))));
 
     if (acc) {
       const e = c.rec.economy;
       return h('div', {},
         h('div', { class: 'row tight' }, contractChip(k.status), ' ', pdf(acc)),
-        h('p', {}, `Has contractat el pressupost ${acc.number} amb la tarifa ${acc.tier.label}. El preu queda fixat.`),
+        h('p', {}, `${t('Has contractat el pressupost ')}${acc.number}${t(' amb la tarifa ')}${acc.tier.label}${t('. El preu queda fixat.')}`),
         lineTable(acc),
-        h('h3', {}, 'Pagament'),
-        h('div', { class: 'econ' }, ...[['Total', e.valor_total], ['Pagat', e.imports_pagats], ['Pendent', e.pendent_de_pagament]].flatMap(([l, v], i) => [h('div', { class: i === 2 ? 'pend' : '' }, l), h('div', { class: `num ${i === 2 ? 'pend' : ''}` }, fmtEur(v))])),
+        h('h3', {}, t('Pagament')),
+        h('div', { class: 'econ' }, ...[[t('Total'), e.valor_total], [t('Pagat'), e.imports_pagats], [t('Pendent'), e.pendent_de_pagament]].flatMap(([l, v], i) => [h('div', { class: i === 2 ? 'pend' : '' }, l), h('div', { class: `num ${i === 2 ? 'pend' : ''}` }, fmtEur(v))])),
         k.payment ? h('div', { class: 'note info' },
           h('p', {}, k.payment.instructions),
-          k.payment.iban ? h('p', {}, 'IBAN: ', h('strong', {}, k.payment.iban)) : h('p', { class: 'muted' }, 'L\'organització encara t\'indicarà el compte de pagament.'),
-          k.payment.bizum ? h('p', {}, 'Bizum: ', h('strong', {}, k.payment.bizum)) : null,
+          k.payment.iban ? h('p', {}, t('IBAN: '), h('strong', {}, k.payment.iban)) : h('p', { class: 'muted' }, t('L\'organització encara t\'indicarà el compte de pagament.')),
+          k.payment.bizum ? h('p', {}, t('Bizum: '), h('strong', {}, k.payment.bizum)) : null,
           k.payment.platform ? h('p', {}, h('a', { class: 'btn', href: k.payment.platform.url, target: '_blank', rel: 'noopener' }, k.payment.platform.label)) : null,
-          h('p', {}, 'Concepte: ', h('strong', {}, k.payment.concept))) : null,
-        c.rec.pagaments.length ? h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['Pagament', 'Data', 'Mètode', 'Import'].map((t) => h('th', {}, t)))),
+          h('p', {}, t('Concepte: '), h('strong', {}, k.payment.concept))) : null,
+        c.rec.pagaments.length ? h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, [t('Pagament'), t('Data'), t('Mètode'), t('Import')].map((t) => h('th', {}, t)))),
           h('tbody', {}, c.rec.pagaments.map((p) => h('tr', {}, h('td', {}, `${p.numero_pagament}º`), h('td', {}, fmtDate(p.data_pagament)), h('td', {}, p.metode_pagament), h('td', { class: 'num' }, fmtEur(p.import)))))) : null,
-        k.receipt ? h('div', { class: 'note info' }, h('strong', {}, `Alta confirmada. Factura ${k.receipt.number}. `), h('a', { class: 'btn', href: `/api/inscriptions/${c.rec.id}/receipt.pdf` }, 'Descarrega la factura (PDF)'))
-          : h('p', { class: 'muted small' }, 'Quan l\'organització rebi el pagament complet i validi la documentació, confirmarà l\'alta i podràs descarregar la factura aquí.'),
-        h('p', { class: 'muted small' }, 'Les setmanes ja no es poden modificar. Per fer-hi canvis, contacta amb l\'organització.'));
+        k.receipt ? h('div', { class: 'note info' }, h('strong', {}, `Alta confirmada. Factura ${k.receipt.number}. `), h('a', { class: 'btn', href: `/api/inscriptions/${c.rec.id}/receipt.pdf` }, t('Descarrega la factura (PDF)')))
+          : h('p', { class: 'muted small' }, t('Quan l\'organització rebi el pagament complet i validi la documentació, confirmarà l\'alta i podràs descarregar la factura aquí.')),
+        h('p', { class: 'muted small' }, t('Les setmanes ja no es poden modificar. Per fer-hi canvis, contacta amb l\'organització.')));
     }
 
     return h('div', {},
-      h('p', {}, 'Tria les setmanes i el servei de dinar. Veuràs el preu al moment i podràs generar un pressupost.'),
+      h('p', {}, t('Tria les setmanes i el servei de dinar. Veuràs el preu al moment i podràs generar un pressupost.')),
       stepCalendar(c),
       h('div', { class: 'row tight' }, h('button', { class: 'accent', type: 'button', onclick: () => act(async () => {
         const r = await api('POST', `/api/inscriptions/${c.rec.id}/quotes`, {});
         c.errors = {};
         c.applyServer(r.inscription);
-        toast(`Pressupost ${r.quote.number} generat`);
+        toast(`${t('Pressupost ')}${r.quote.number}${t(' generat')}`);
         c.rerender();
-      }) }, open ? 'Genera un pressupost nou' : 'Genera el pressupost')),
+      }) }, open ? t('Genera un pressupost nou') : t('Genera el pressupost'))),
       open ? h('div', { class: 'card' },
-        h('h3', {}, `Pressupost ${open.number} `, chip(`Tarifa ${open.tier.label}`, 'grey')),
+        h('h3', {}, `${t('Pressupost ')}${open.number} `, chip(`${t('Tarifa ')}${open.tier.label}`, 'grey')),
         open.valid_until ? h('p', { class: 'small muted' }, `Tarifa vàlida fins al ${fmtDate(open.valid_until)}. En acceptar el pressupost, la tarifa i el preu queden fixats.`) : null,
         lineTable(open),
         h('div', { class: 'row tight' }, pdf(open), h('button', { class: 'accent', type: 'button', onclick: () => act(async () => {
-          if (!confirm(`Acceptar i contractar el pressupost ${open.number} per ${fmtEur(open.economy.valor_total)}? Les setmanes quedaran bloquejades.`)) return;
+          if (!confirm(`${t('Acceptar i contractar el pressupost ')}${open.number}${t(' per ')}${fmtEur(open.economy.valor_total)}${t('? Les setmanes quedaran bloquejades.')}`)) return;
           const r = await api('POST', `/api/inscriptions/${c.rec.id}/quotes/${open.id}/accept`, { total_brut: open.economy.total_brut });
           c.applyServer(r.inscription);
-          toast('Pressupost acceptat. Ja pots fer el pagament.');
+          toast(t('Pressupost acceptat. Ja pots fer el pagament.'));
           c.rerender();
-        }) }, 'Accepta i contracta'))) : null);
+        }) }, t('Accepta i contracta')))) : null);
   }
   async function submit() {
     await ctx.flush();
@@ -669,7 +672,7 @@ async function wizardView(id, step) {
       const inscr = await api('POST', `/api/inscriptions/${id}/submit`, {});
       ctx.errors = {};
       ctx.applyServer(inscr.inscription);
-      toast('Inscripció enviada. Ara pots triar les setmanes i contractar.');
+      toast(t('Inscripció enviada. Ara pots triar les setmanes i contractar.'));
       cur = 5;
       draw();
       window.scrollTo(0, 0);
@@ -678,35 +681,35 @@ async function wizardView(id, step) {
         ctx.errors = e.details.errors;
         cur = Math.min(...Object.keys(ctx.errors).map(stepOfError));
         draw();
-        toast('Hi ha camps per revisar', true);
+        toast(t('Hi ha camps per revisar'), true);
       } else toast(e.message, true);
     }
   }
   draw();
-  mount(layout(h('div', {}, h('div', { class: 'spread' }, h('h1', {}, [inscription.participant.infant_nom, inscription.participant.infant_cognoms].filter(Boolean).join(' ') || 'Nova inscripció'), h('a', { href: '#/' }, '← Les meves inscripcions')), stepsBar, body)));
+  mount(layout(h('div', {}, h('div', { class: 'spread' }, h('h1', {}, [inscription.participant.infant_nom, inscription.participant.infant_cognoms].filter(Boolean).join(' ') || t('Nova inscripció')), h('a', { href: '#/' }, t('← Les meves inscripcions'))), stepsBar, body)));
 }
 
 // ---------------------------------------------------------------- vista tutor: compte (RGPD)
 async function accountView() {
   const email = h('input', { type: 'email', placeholder: state.user.email });
   mount(layout(h('div', {},
-    h('h1', {}, 'El meu compte'),
-    h('div', { class: 'card' }, h('h2', {}, 'Les meves dades'), h('p', {}, 'Correu: ', h('strong', {}, state.user.email)),
-      h('p', { class: 'muted' }, 'Pots descarregar una còpia de totes les teves dades i documents (portabilitat) en un fitxer ZIP.'),
-      h('a', { class: 'btn', href: '/api/me/export' }, 'Descarrega les meves dades')),
-    h('div', { class: 'card' }, h('h2', {}, 'Eliminar el compte'),
-      h('p', {}, 'Elimina el teu compte, totes les inscripcions i els fitxers pujats. Aquesta acció és definitiva.'),
-      h('label', { class: 'field' }, 'Escriu el teu correu per confirmar', email),
+    h('h1', {}, t('El meu compte')),
+    h('div', { class: 'card' }, h('h2', {}, t('Les meves dades')), h('p', {}, t('Correu: '), h('strong', {}, state.user.email)),
+      h('p', { class: 'muted' }, t('Pots descarregar una còpia de totes les teves dades i documents (portabilitat) en un fitxer ZIP.')),
+      h('a', { class: 'btn', href: '/api/me/export' }, t('Descarrega les meves dades'))),
+    h('div', { class: 'card' }, h('h2', {}, t('Eliminar el compte')),
+      h('p', {}, t('Elimina el teu compte, totes les inscripcions i els fitxers pujats. Aquesta acció és definitiva.')),
+      h('label', { class: 'field' }, t('Escriu el teu correu per confirmar'), email),
       h('button', { class: 'danger', onclick: async () => {
-        if (!confirm('Segur que vols eliminar el compte i totes les dades? No es pot desfer.')) return;
-        try { await api('POST', '/api/me/delete', { confirm_email: email.value }); state.user = null; toast('Compte eliminat'); go('#/login'); } catch (e) { toast(e.message, true); }
-      } }, 'Elimina el meu compte')))));
+        if (!confirm(t('Segur que vols eliminar el compte i totes les dades? No es pot desfer.'))) return;
+        try { await api('POST', '/api/me/delete', { confirm_email: email.value }); state.user = null; toast(t('Compte eliminat')); go('#/login'); } catch (e) { toast(e.message, true); }
+      } }, t('Elimina el meu compte'))))));
 }
 
 // ---------------------------------------------------------------- autenticació
 function authView(mode) {
   const q = new URLSearchParams((location.hash.split('?')[1] ?? ''));
-  const errs = { oauth: 'No s\'ha pogut iniciar la sessió amb aquest proveïdor.', oauth_no_email: 'El proveïdor no ens ha facilitat un correu electrònic.', oauth_email_exists: 'Ja existeix un compte amb aquest correu. Inicia sessió amb la contrasenya.' };
+  const errs = { oauth: t('No s\'ha pogut iniciar la sessió amb aquest proveïdor.'), oauth_no_email: t('El proveïdor no ens ha facilitat un correu electrònic.'), oauth_email_exists: t('Ja existeix un compte amb aquest correu. Inicia sessió amb la contrasenya.') };
   const msg = h('div', { class: 'errmsg' }, errs[q.get('error')] ?? '');
   const email = h('input', { type: 'email', required: true, autocomplete: 'email' });
   const pass = h('input', { type: 'password', required: true, minlength: mode === 'register' ? 10 : 1, autocomplete: mode === 'register' ? 'new-password' : 'current-password' });
@@ -720,17 +723,17 @@ function authView(mode) {
       go(r.user.role === 'admin' ? '#/admin' : '#/');
     } catch (err) { msg.textContent = err.message; }
   } },
-    mode === 'register' ? h('label', { class: 'field' }, t('Nom'), name) : null,
-    h('label', { class: 'field' }, t('Correu electrònic'), email),
-    h('label', { class: 'field' }, t('Contrasenya'), pass, mode === 'register' ? h('div', { class: 'hint' }, t('Mínim 10 caràcters.')) : null),
+    mode === 'register' ? h('label', { class: 'field' }, t(t('Nom')), name) : null,
+    h('label', { class: 'field' }, t(t('Correu electrònic')), email),
+    h('label', { class: 'field' }, t(t('Contrasenya')), pass, mode === 'register' ? h('div', { class: 'hint' }, t(t('Mínim 10 caràcters.'))) : null),
     msg,
-    h('button', { type: 'submit' }, mode === 'register' ? t('Crea el compte') : t('Entra')));
+    h('button', { type: 'submit' }, mode === 'register' ? t(t('Crea el compte')) : t(t('Entra'))));
   const oauth = Object.entries(state.providers).filter(([, on]) => on).map(([p]) => h('a', { class: 'btn secondary', href: `/auth/${p}` }, `Continua amb ${p === 'google' ? 'Google' : 'Facebook'}`));
   mount(layout(h('div', { class: 'card auth-card' },
-    h('h1', {}, mode === 'register' ? t('Crea el teu compte') : t('Inicia sessió')), form,
+    h('h1', {}, mode === 'register' ? t(t('Crea el teu compte')) : t(t('Inicia sessió'))), form,
     oauth.length ? h('div', { class: 'row', style: '' }, h('p', { class: 'muted small' }, t('o bé')), oauth) : null,
-    mode === 'login' ? h('p', { class: 'small' }, h('a', { href: '#/forgot' }, t('Has oblidat la contrasenya?'))) : null,
-    h('p', { class: 'small' }, mode === 'register' ? ['Ja tens compte? ', h('a', { href: '#/login' }, t('Entra'))] : ['Primer cop? ', h('a', { href: '#/register' }, t('Crea un compte'))]))));
+    mode === 'login' ? h('p', { class: 'small' }, h('a', { href: '#/forgot' }, t(t('Has oblidat la contrasenya?')))) : null,
+    h('p', { class: 'small' }, mode === 'register' ? [t('Ja tens compte? '), h('a', { href: '#/login' }, t(t('Entra')))] : [t('Primer cop? '), h('a', { href: '#/register' }, t(t('Crea un compte')))]))));
 }
 
 function forgotView() {
@@ -745,10 +748,10 @@ function forgotView() {
       msg.textContent = r.message;
       msg.hidden = false;
     } catch (x) { err.textContent = x.message; }
-  } }, h('label', { class: 'field' }, t('Correu electrònic del teu compte'), email), err, msg, h('button', { type: 'submit' }, t('Envia\'m l\'enllaç')));
-  mount(layout(h('div', { class: 'card auth-card' }, h('h1', {}, t('Recupera la contrasenya')),
-    h('p', { class: 'muted' }, 'T\'enviarem un enllaç per triar una contrasenya nova. Si el compte el vas crear amb Google o Facebook, també hi pots posar una contrasenya.'),
-    form, h('p', { class: 'small' }, h('a', { href: '#/login' }, t('← Torna a l\'inici de sessió'))))));
+  } }, h('label', { class: 'field' }, t(t('Correu electrònic del teu compte')), email), err, msg, h('button', { type: 'submit' }, t(t('Envia\'m l\'enllaç'))));
+  mount(layout(h('div', { class: 'card auth-card' }, h('h1', {}, t(t('Recupera la contrasenya'))),
+    h('p', { class: 'muted' }, t('T\'enviarem un enllaç per triar una contrasenya nova. Si el compte el vas crear amb Google o Facebook, també hi pots posar una contrasenya.')),
+    form, h('p', { class: 'small' }, h('a', { href: '#/login' }, t(t('← Torna a l\'inici de sessió')))))));
 }
 
 function resetView(token) {
@@ -758,18 +761,18 @@ function resetView(token) {
   const form = h('form', { onsubmit: async (e) => {
     e.preventDefault();
     err.textContent = '';
-    if (pass.value !== pass2.value) { err.textContent = t('Les dues contrasenyes no coincideixen'); return; }
+    if (pass.value !== pass2.value) { err.textContent = t(t('Les dues contrasenyes no coincideixen')); return; }
     try {
       await api('POST', '/api/auth/reset', { token, password: pass.value });
       state.user = null;
-      toast(t('Contrasenya canviada. Ja pots iniciar sessió.'));
+      toast(t(t('Contrasenya canviada. Ja pots iniciar sessió.')));
       go('#/login');
     } catch (x) { err.textContent = x.message; }
   } },
-    h('label', { class: 'field' }, t('Contrasenya nova'), pass, h('div', { class: 'hint' }, t('Mínim 10 caràcters.'))),
-    h('label', { class: 'field' }, t('Repeteix la contrasenya'), pass2), err, h('button', { type: 'submit' }, t('Desa la contrasenya')));
-  mount(layout(h('div', { class: 'card auth-card' }, h('h1', {}, t('Contrasenya nova')),
-    token ? form : h('div', { class: 'note bad' }, t('Falta l\'enllaç de recuperació. '), h('a', { href: '#/forgot' }, t('Demana\'n un de nou'))))));
+    h('label', { class: 'field' }, t(t('Contrasenya nova')), pass, h('div', { class: 'hint' }, t(t('Mínim 10 caràcters.')))),
+    h('label', { class: 'field' }, t(t('Repeteix la contrasenya')), pass2), err, h('button', { type: 'submit' }, t(t('Desa la contrasenya'))));
+  mount(layout(h('div', { class: 'card auth-card' }, h('h1', {}, t(t('Contrasenya nova'))),
+    token ? form : h('div', { class: 'note bad' }, t(t('Falta l\'enllaç de recuperació. ')), h('a', { href: '#/forgot' }, t(t('Demana\'n un de nou')))))));
 }
 
 // ---------------------------------------------------------------- administració: llista
@@ -860,7 +863,7 @@ async function adminListView() {
           h('td', { class: 'num' }, fmtEur(r.valor_total)), h('td', { class: 'num' }, fmtEur(r.imports_pagats)), h('td', { class: 'num' }, fmtEur(r.pendent_de_pagament)),
           h('td', {}, r.pagament_estat === 'pagat' ? chip('Pagat', 'ok') : chip('Pendent', 'warn')),
           h('td', {}, contractChip(r.contract_status), r.num_rebut ? h('div', { class: 'small muted' }, r.num_rebut) : r.num_pressupost ? h('div', { class: 'small muted' }, r.num_pressupost) : null),
-          h('td', {}, r.docs_caducats.length ? chip(`⚠ Caducat: ${r.docs_caducats.map((k) => DOC_SHORT[k] ?? k).join(', ')}`, 'bad') : r.docs_completa ? chip('Completa', 'ok') : chip('Incompleta', 'warn')),
+          h('td', {}, r.docs_caducats.length ? chip(`⚠ Caducat: ${r.docs_caducats.map((k) => t(DOC_SHORT[k] ?? k)).join(', ')}`, 'bad') : r.docs_completa ? chip('Completa', 'ok') : chip('Incompleta', 'warn')),
           h('td', {}, r.samarreta_entregada ? chip('Entregada', 'ok') : chip('Pendent', 'grey')),
           h('td', {}, r.status === 'submitted' ? chip('Enviada', 'ok') : chip('Esborrany', 'grey')),
           h('td', {}, h('a', { class: 'btn small', href: `#/admin/i/${r.id}` }, 'Obre')))))));
@@ -954,7 +957,7 @@ async function adminDetailView(id) {
   }
   function draw() {
     ctx.ecoBoxes = [];
-    alertBox.replaceChildren(...(ctx.rec.docs_caducats?.length ? [h('div', { class: 'note bad' }, h('strong', {}, '⚠ Documents caducats: '), ctx.rec.docs_caducats.map((k) => DOC_SHORT[k] ?? k).join(', '))] : []));
+    alertBox.replaceChildren(...(ctx.rec.docs_caducats?.length ? [h('div', { class: 'note bad' }, h('strong', {}, '⚠ Documents caducats: '), ctx.rec.docs_caducats.map((k) => t(DOC_SHORT[k] ?? k)).join(', '))] : []));
     box.replaceChildren(
       contractCard(),
       h('div', { class: 'card' }, h('h2', {}, 'Resum econòmic i pagaments'), econBox(ctx), h('h3', {}, 'Control de pagaments'), h('div', { class: 'tablewrap' }, payTable()),
@@ -1146,7 +1149,14 @@ async function tariffsView() {
         h('p', { class: 'muted small' }, 'S\'envien sols: la confirmació en enviar la inscripció, i el recordatori 15 dies abans del primer dia de casal. Es revisen cada cop que s\'obre la llista d\'inscripcions. Variables: {tutor}, {infant}, {setmanes}, {inici}, {portar}, {contacte}. Cal que el SMTP estigui configurat.'),
         orgField('email_confirmacio', 'Text de la confirmació (en enviar la inscripció)', { area: true }),
         orgField('email_recordatori', 'Text del recordatori (15 dies abans)', { area: true }),
-        orgField('llista_portar', 'Què han de portar els infants (s\'insereix a {portar})', { area: true, hint: 'Revisa-ho abans que s\'enviin els recordatoris.' })),
+        orgField('llista_portar', 'Què han de portar els infants (s\'insereix a {portar})', { area: true, hint: 'Revisa-ho abans que s\'enviin els recordatoris.' }),
+        h('h3', {}, 'Traduccions dels correus (buit = es fa servir el català)'),
+        ...[['es', 'Castellà'], ['fr', 'Francès'], ['en', 'Anglès']].flatMap(([l, nom]) => [
+          h('h4', {}, nom),
+          orgField(`email_confirmacio_${l}`, `Confirmació (${nom.toLowerCase()})`, { area: true }),
+          orgField(`email_recordatori_${l}`, `Recordatori (${nom.toLowerCase()})`, { area: true }),
+          orgField(`llista_portar_${l}`, `Què han de portar (${nom.toLowerCase()})`, { area: true }),
+        ])),
       smtpCard())));
   }
   draw();
@@ -1170,6 +1180,7 @@ async function auditView() {
 
 // ---------------------------------------------------------------- router
 async function render() {
+  setForceCa(state.user?.role === 'admin');
   const [path, qs] = (location.hash.slice(1) || '/').split('?');
   const params = new URLSearchParams(qs ?? '');
   try {
@@ -1196,7 +1207,7 @@ async function render() {
     go('#/');
   } catch (e) {
     if (e.status === 401) return;
-    mount(layout(h('div', { class: 'card' }, h('h2', {}, 'Ups, alguna cosa ha anat malament'), h('p', {}, e.message), h('a', { href: '#/' }, 'Torna a l\'inici'))));
+    mount(layout(h('div', { class: 'card' }, h('h2', {}, t('Ups, alguna cosa ha anat malament')), h('p', {}, e.message), h('a', { href: '#/' }, t('Torna a l\'inici')))));
   }
 }
 
@@ -1207,7 +1218,7 @@ async function boot() {
     state.user = me.user;
     state.providers = prov;
   } catch (e) {
-    $app.replaceChildren(h('p', { class: 'boot' }, 'No s\'ha pogut connectar amb el servidor.'));
+    $app.replaceChildren(h('p', { class: 'boot' }, t('No s\'ha pogut connectar amb el servidor.')));
     return;
   }
   window.addEventListener('hashchange', render);

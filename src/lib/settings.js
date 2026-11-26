@@ -20,11 +20,15 @@ export const DEFAULT_ORG = {
   email_recordatori:
     "Hola {tutor},\n\nDaquí a 15 dies comencen els casals de {infant} (setmanes: {setmanes}; primer dia: {inici}).\n\nRecorda què han de portar els infants:\n{portar}\n\nSi tens dubtes, escriu a {contacte}.\n\nFins aviat!\nRocRoi Vilanova",
   llista_portar: '',
+  // traduccions dels textos de correu (buit = s'envia el català)
+  email_confirmacio_es: '', email_recordatori_es: '', llista_portar_es: '',
+  email_confirmacio_fr: '', email_recordatori_fr: '', llista_portar_fr: '',
+  email_confirmacio_en: '', email_recordatori_en: '', llista_portar_en: '',
   tax_note: '',
   footer: '',
   vat_percent: 0, // 0 = operació exempta d'IVA; >0 = els preus inclouen aquest % d'IVA i es desglossa a la factura
 };
-const MAX = { payment_instructions: 1000, tax_note: 500, footer: 500, email_confirmacio: 2000, email_recordatori: 2000, llista_portar: 1500, payment_platform_label: 60, payment_platform_url: 300 };
+const MAX = { ...Object.fromEntries(['es', 'fr', 'en'].flatMap((l) => [[`email_confirmacio_${l}`, 2000], [`email_recordatori_${l}`, 2000], [`llista_portar_${l}`, 1500]])), payment_instructions: 1000, tax_note: 500, footer: 500, email_confirmacio: 2000, email_recordatori: 2000, llista_portar: 1500, payment_platform_label: 60, payment_platform_url: 300 };
 
 const AAD = 'settings:smtp';
 const DEFAULT_SMTP = { host: '', port: 587, secure: false, starttls: true, user: '', pass_enc: '', from: '', reject_unauthorized: true };

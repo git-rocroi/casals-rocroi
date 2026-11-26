@@ -1,3 +1,4 @@
+import { pickLang, resetMail, changedMail } from './lib/i18n-mail.js';
 import { HttpError, notFound, cookieString, readBody } from './lib/http.js';
 import { hashPassword, verifyPassword, randomToken } from './lib/crypto.js';
 import { normEmail } from './lib/accounts.js';
@@ -132,8 +133,7 @@ export function buildRoutes(d) {
       // no s'espera l'enviament: la resposta (i el temps) és igual existeixi o no el compte
       mailer.send({
         to: user.email,
-        subject: 'Restableix la teva contrasenya · Casals RocRoi',
-        text: `Hola${user.name ? ' ' + user.name : ''},\n\nHas demanat restablir la contrasenya dels Casals d\'estiu de RocRoi. Obre aquest enllaç (vàlid ${resets.minutes} minuts i d\'un sol ús):\n\n${link}\n\nSi no ho has demanat tu, ignora aquest missatge: la teva contrasenya no canviarà.\n`,
+        ...resetMail(pickLang(ctx.headers['x-lang']), { name: user.name, minutes: resets.minutes, link }),
       });
       await audit.log({ actor_id: user.id, action: 'auth.forgot_requested', ip: ctx.ip });
     }
@@ -154,7 +154,7 @@ export function buildRoutes(d) {
     });
     await sessions.destroyAllForUser(user.id); // tanca totes les sessions obertes
     await audit.log({ actor_id: user.id, action: 'auth.password_reset', ip: ctx.ip });
-    mailer.send({ to: user.email, subject: 'S\'ha canviat la teva contrasenya · Casals RocRoi', text: 'La contrasenya del teu compte dels Casals RocRoi s\'acaba de canviar. Si no has estat tu, demana\'n una de nova immediatament i contacta amb l\'organització.\n' });
+    mailer.send({ to: user.email, ...changedMail(pickLang(ctx.headers['x-lang'])) });
     ctx.json(200, { ok: true });
   });
 
@@ -291,6 +291,7 @@ export function buildRoutes(d) {
   });
 
   add('POST', '/api/inscriptions/:id/submit', 'user', async (ctx) => {
+    await insc.setLang(ctx.params.id, actorOf(ctx), pickLang(ctx.headers['x-lang']));
     const inscription = await insc.submit(ctx.params.id, actorOf(ctx));
     await act(ctx, 'inscription.submit', { inscription_id: inscription.id, subject_user_id: inscription.user_id });
     notifier.sweep({ id: inscription.id }).catch(() => {}); // confirmació a la família (no bloqueja la resposta)

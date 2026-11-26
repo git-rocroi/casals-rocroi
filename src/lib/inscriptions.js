@@ -216,6 +216,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       sexe: rec.participant.sexe ?? '',
       temporada: rec.season_year,
       notified: rec.notifications ?? {},
+      lang: rec.lang ?? 'ca',
       edat: ageOn(rec.participant.data_naixement, refDate(rec)),
       dni_nie: dec.psens.dni_nie ?? '',
       tutor_nom: rec.tutor.tutor_nom,
@@ -311,6 +312,11 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       applyForm(rec, dec, next);
       return { changed, api: null, rec, dec };
     }).then(({ changed, rec, dec }) => ({ changed, inscription: toApi(rec, dec, actor) }));
+  }
+
+  /** Idioma de la família (per als correus i l'avís de l'inscripció). */
+  async function setLang(id, actor, lang) {
+    return mutate(id, actor, async (rec) => { rec.lang = lang; });
   }
 
   async function submit(id, actor) {
@@ -694,7 +700,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   return {
     internals: { mutate, get, economy, docState, requiredDocs, docsComplete, toForm },
     create, get, patch, submit, removeInscription, listForUser, listAll, toApi,
-    uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry, markNotified, previousDocs, importPreviousDocs,
+    uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry, markNotified, setLang, previousDocs, importPreviousDocs,
     zipForInscription, exportUserData, deleteUserData, csvExport,
   };
 }

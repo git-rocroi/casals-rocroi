@@ -26,6 +26,8 @@ export function createNotifier({ insc, catalog, settings, mailer, today }) {
   const weeksOf = (ids) => catalog.weeks.filter((w) => ids.includes(w.id));
   const firstStart = (ids) => weeksOf(ids).map((w) => w.start).sort()[0] ?? null;
 
+  const tr = (org, base, lang) => (lang && lang !== 'ca' && org[`${base}_${lang}`]) || org[base];
+
   function message(kind, row, org) {
     const start = firstStart(row.setmanes);
     const vars = {
@@ -36,10 +38,18 @@ export function createNotifier({ insc, catalog, settings, mailer, today }) {
       portar: org.llista_portar || '',
       contacte: org.email || 'casal@rocroi.com',
     };
+    const lang = row.lang ?? 'ca';
+    vars.portar = tr(org, 'llista_portar', lang) || org.llista_portar || '';
+    const SUBJ = {
+      ca: { confirmacio: 'Inscripció rebuda · Casals RocRoi', recordatori: "Els casals comencen d'aquí a 15 dies · Casals RocRoi" },
+      es: { confirmacio: 'Inscripción recibida · Campamentos RocRoi', recordatori: 'Los campamentos empiezan dentro de 15 días · Campamentos RocRoi' },
+      fr: { confirmacio: 'Inscription reçue · Colonies RocRoi', recordatori: 'Les colonies commencent dans 15 jours · Colonies RocRoi' },
+      en: { confirmacio: 'Registration received · RocRoi Summer Camps', recordatori: 'Camps start in 15 days · RocRoi Summer Camps' },
+    };
     if (kind === 'confirmacio') {
-      return { subject: `Inscripció rebuda · Casals RocRoi`, text: fill(org.email_confirmacio, vars) };
+      return { subject: (SUBJ[lang] ?? SUBJ.ca).confirmacio, text: fill(tr(org, 'email_confirmacio', lang), vars) };
     }
-    return { subject: `Els casals comencen d'aquí a 15 dies · Casals RocRoi`, text: fill(org.email_recordatori, vars) };
+    return { subject: (SUBJ[lang] ?? SUBJ.ca).recordatori, text: fill(tr(org, 'email_recordatori', lang), vars) };
   }
 
   async function sendAndMark(row, kind, org, day) {

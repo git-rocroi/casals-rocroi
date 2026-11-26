@@ -1,7 +1,14 @@
 // Traduccions de la interfície. La clau és el text en català: si una traducció no existeix,
 // es mostra el català (així es pot anar traduint per fases sense trencar res).
 export const LANG_OPTIONS = [['ca', 'Català'], ['es', 'Castellano'], ['fr', 'Français'], ['en', 'English']];
+import { FAMILY } from './i18n-family.js';
+import { FR } from './i18n-family-fr.js';
+import { EN } from './i18n-family-en.js';
+
 const SUPPORTED = LANG_OPTIONS.map(([c]) => c);
+const FAM = { es: FAMILY.es, fr: FR, en: EN };
+let forceCa = false; // el panell d'administració es manté en català
+export function setForceCa(on) { forceCa = !!on; }
 const STORE_KEY = 'rocroi.lang';
 
 const DICT = {
@@ -145,7 +152,7 @@ export function setLang(lang) {
 
 /** Text traduït; si no hi ha traducció, el català. */
 export function t(text, vars) {
-  const lang = getLang();
-  const out = (lang !== 'ca' && DICT[lang]?.[text]) || text;
+  const lang = forceCa ? 'ca' : getLang();
+  const out = (lang !== 'ca' && (DICT[lang]?.[text] ?? FAM[lang]?.[text])) || text;
   return vars ? out.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '') : out;
 }

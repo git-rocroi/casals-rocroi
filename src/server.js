@@ -127,6 +127,7 @@ export async function createApp(config, { catalog } = {}) {
       req, res, params, config,
       query: Object.fromEntries(url.searchParams),
       ip: clientIp(req, config.trustProxy),
+      headers: req.headers,
       cookiesIn: parseCookies(req.headers.cookie),
       cookies: [],
       user: null,
