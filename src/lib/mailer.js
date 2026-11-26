@@ -46,13 +46,17 @@ function reader(sock, timeoutMs) {
     });
 }
 
-export function createMailer(config) {
-  const c = config.smtp;
-  const configured = !!c.host;
-  const devLog = !configured && /^https?:\/\/(localhost|127\.0\.0\.1)/.test(config.publicUrl);
-  const timeout = c.timeoutMs ?? 15000;
+export function createMailer(config, getOverride = () => null) {
+  const effective = () => {
+    const o = getOverride();
+    const base = o ? { ...config.smtp, ...o } : config.smtp;
+    return { ...base, from: base.from || config.smtp.from };
+  };
+  const isConfigured = () => !!effective().host;
+  const devLogOn = () => !isConfigured() && /^https?:\/\/(localhost|127\.0\.0\.1)/.test(config.publicUrl);
 
-  async function deliver(msg) {
+  async function deliver(msg, c) {
+    const timeout = c.timeoutMs ?? 15000;
     const from = clean(c.from);
     const to = clean(msg.to);
     let sock = await new Promise((resolve, reject) => {
@@ -117,16 +121,20 @@ export function createMailer(config) {
   }
 
   return {
-    configured,
+    get configured() {
+      return isConfigured();
+    },
     /** Retorna true si s'ha lliurat al servidor SMTP (o s'ha registrat en mode desenvolupament). No llança: registra l'error. */
     async send(msg) {
-      if (!configured) {
+      const c = effective();
+      if (!c.host) {
+        const devLog = devLogOn();
         if (devLog) console.log(`[mail:dev] Per a ${msg.to} — ${msg.subject}\n${msg.text}\n`);
         else console.warn('[mail] SMTP no configurat: no s\'envia cap correu. Defineix SMTP_HOST, SMTP_USER, SMTP_PASS i MAIL_FROM.');
         return devLog;
       }
       try {
-        await deliver(msg);
+        await deliver(msg, c);
         return true;
       } catch (e) {
         console.error('[mail] error enviant correu:', e.message);

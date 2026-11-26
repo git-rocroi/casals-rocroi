@@ -19,21 +19,60 @@ export const DEFAULT_ORG = {
 };
 const MAX = { payment_instructions: 1000, tax_note: 500, footer: 500 };
 
-/** Dades de l'organització (apareixen als PDF i a les instruccions de pagament). Fitxer: storage/data/settings.json */
-export function createSettings({ store }) {
+const AAD = 'settings:smtp';
+const DEFAULT_SMTP = { host: '', port: 587, secure: false, starttls: true, user: '', pass_enc: '', from: '', reject_unauthorized: true };
+const validMMDD = (v) => {
+  const m = /^(\d{2})-(\d{2})$/.exec(String(v));
+  if (!m) return false;
+  const d = new Date(Date.UTC(2024, Number(m[1]) - 1, Number(m[2])));
+  return d.getUTCMonth() === Number(m[1]) - 1 && d.getUTCDate() === Number(m[2]);
+};
+
+/**
+ * Configuració editable des de l'admin (storage/data/settings.json):
+ *  - org:    dades de l'organització (PDF i instruccions de pagament)
+ *  - smtp:   servidor de correu (la contrasenya es desa xifrada; si no hi ha host aquí, es fa servir el .env)
+ *  - season: ancoratges de la temporada (primera i última setmana)
+ */
+export function createSettings({ store, cry, catalog, buildWeeks }) {
   const file = path.join(store.dirs.data, 'settings.json');
-  let cur = { org: { ...DEFAULT_ORG }, _meta: {} };
+  let cur = { org: { ...DEFAULT_ORG }, smtp: { ...DEFAULT_SMTP }, season: null, _meta: {} };
+
+  function applySeason() {
+    if (!cur.season || !catalog || !buildWeeks) return;
+    catalog.season = { ...catalog.season, ...cur.season };
+    catalog.weeks = buildWeeks(catalog.year, catalog.season);
+  }
 
   async function load() {
     const saved = await store.readJSON(file, null);
-    if (saved) cur = { org: { ...DEFAULT_ORG, ...saved.org }, _meta: saved._meta ?? {} };
+    if (saved) cur = { org: { ...DEFAULT_ORG, ...saved.org }, smtp: { ...DEFAULT_SMTP, ...saved.smtp }, season: saved.season ?? null, _meta: saved._meta ?? {} };
+    applySeason();
     return cur;
   }
 
+  /** Vista segura per a l'API: mai inclou la contrasenya. */
+  const view = () => ({
+    org: cur.org,
+    smtp: { ...cur.smtp, pass_enc: undefined, pass_set: !!cur.smtp.pass_enc },
+    season: { ...(catalog?.season ?? {}) , default_from_env: !cur.season },
+  });
+
+  /** Credencials SMTP en clar per al mailer (o null si no hi ha host configurat aquí). */
+  function smtpEffective() {
+    const s = cur.smtp;
+    if (!s.host) return null;
+    let pass = '';
+    if (s.pass_enc) {
+      try { pass = cry.decryptJSON(s.pass_enc, AAD); } catch { pass = ''; }
+    }
+    return { host: s.host, port: s.port, secure: s.secure, starttls: s.starttls, user: s.user, pass, from: s.from, rejectUnauthorized: s.reject_unauthorized };
+  }
+
   async function update(input, actorId) {
-    const src = input?.org && typeof input.org === 'object' ? input.org : {};
-    const org = { ...cur.org };
     const errors = [];
+    const org = { ...cur.org };
+    const src = input?.org && typeof input.org === 'object' ? input.org : {};
     for (const k of Object.keys(DEFAULT_ORG)) {
       if (!(k in src)) continue;
       if (k === 'vat_percent') {
@@ -51,10 +90,44 @@ export function createSettings({ store }) {
       if (k === 'email' && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) errors.push('El correu no és vàlid');
       org[k] = v;
     }
+
+    const smtp = { ...cur.smtp };
+    if (input?.smtp && typeof input.smtp === 'object') {
+      const q = input.smtp;
+      if ('host' in q) smtp.host = String(q.host ?? '').trim().slice(0, 200);
+      if (smtp.host && !/^[A-Za-z0-9.-]+$/.test(smtp.host)) errors.push('El servidor SMTP no és vàlid');
+      if ('port' in q) {
+        const n = Number(q.port);
+        if (!Number.isInteger(n) || n < 1 || n > 65535) errors.push('El port SMTP no és vàlid');
+        else smtp.port = n;
+      }
+      if ('secure' in q) smtp.secure = q.secure === true || q.secure === 'true';
+      if ('starttls' in q) smtp.starttls = q.starttls !== false && q.starttls !== 'false';
+      if ('reject_unauthorized' in q) smtp.reject_unauthorized = q.reject_unauthorized !== false && q.reject_unauthorized !== 'false';
+      if ('user' in q) smtp.user = String(q.user ?? '').trim().slice(0, 200);
+      if ('from' in q) {
+        smtp.from = String(q.from ?? '').trim().slice(0, 200);
+        if (/[\r\n]/.test(smtp.from)) errors.push('El remitent no és vàlid');
+      }
+      // contrasenya: buida = no canviar; q.clear_pass = esborrar-la
+      if (typeof q.pass === 'string' && q.pass) smtp.pass_enc = cry.encryptJSON(q.pass.slice(0, 300), AAD);
+      if (q.clear_pass === true) smtp.pass_enc = '';
+    }
+
+    let season = cur.season;
+    if (input?.season && typeof input.season === 'object') {
+      const a = String(input.season.start_anchor ?? '');
+      const b = String(input.season.end_anchor ?? '');
+      if (!validMMDD(a) || !validMMDD(b)) errors.push('Les dates de la temporada han de tenir el format MM-DD (p. ex. 06-22)');
+      else if (a >= b) errors.push("La data d'inici ha de ser anterior a la de final");
+      else season = { start_anchor: a, end_anchor: b };
+    }
+
     if (errors.length) throw new HttpError(422, 'invalid', errors[0], { errors });
-    const next = { org, _meta: { updated_at: new Date().toISOString(), updated_by: actorId } };
+    const next = { org, smtp, season, _meta: { updated_at: new Date().toISOString(), updated_by: actorId } };
     await store.withLock(file, () => store.writeJSON(file, next));
     cur = next;
+    applySeason();
     return cur;
   }
 
@@ -63,5 +136,7 @@ export function createSettings({ store }) {
   /** Mínim legal per emetre una factura. */
   const missingInvoice = () => ['legal_name', 'nif', 'address'].filter((k) => !cur.org[k]);
 
-  return { load, update, current: () => cur, missingFiscal, missingInvoice };
+  const validSeason = (s) => validMMDD(s?.start_anchor) && validMMDD(s?.end_anchor) && String(s.start_anchor) < String(s.end_anchor);
+
+  return { load, update, validSeason, current: () => cur, view, smtpEffective, missingFiscal, missingInvoice };
 }

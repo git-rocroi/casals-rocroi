@@ -5,7 +5,7 @@ import { createStore } from './lib/store.js';
 import { createCrypto, parseKey, hashPassword } from './lib/crypto.js';
 import { createUsers, createSessions, createAudit, createLimiter, normEmail } from './lib/accounts.js';
 import { createInscriptionService } from './lib/inscriptions.js';
-import { loadCatalog } from './lib/calendar.js';
+import { loadCatalog, buildWeeks } from './lib/calendar.js';
 import { createTariffs } from './lib/tariffs.js';
 import { createSettings } from './lib/settings.js';
 import { createContracts } from './lib/contracts.js';
@@ -37,11 +37,11 @@ export async function createApp(config, { catalog } = {}) {
   const sessions = createSessions(store, config);
   const audit = createAudit(store);
   const limiter = createLimiter();
-  const settings = createSettings({ store });
+  const settings = createSettings({ store, cry, catalog, buildWeeks });
   await settings.load();
   const insc = createInscriptionService({ store, cry, catalog, config, settings });
   const contracts = createContracts({ store, catalog, insc, settings, today: () => todayISO(config.timezone) });
-  const mailer = createMailer(config);
+  const mailer = createMailer(config, () => settings.smtpEffective());
   const resets = createResets({ store, minutes: config.resetMinutes });
   const routes = buildRoutes({ config, catalog, users, sessions, insc, audit, limiter, tariffs, settings, contracts, mailer, resets });
 

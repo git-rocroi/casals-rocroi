@@ -134,6 +134,7 @@ function sanitizeCalendar(input, base, catalog) {
     requereix_dinar: null,
     dinar_setmanes_completes: [],
     dinar_dies_concrets: [],
+    extras: [],
     ...base,
   };
   const ids = catalog.weeks.map((w) => w.id);
@@ -150,6 +151,10 @@ function sanitizeCalendar(input, base, catalog) {
     if ('setmanes_tarda' in input) out.setmanes_tarda = weekList(input.setmanes_tarda);
     if ('requereix_dinar' in input) out.requereix_dinar = bool(input.requereix_dinar);
     if ('dinar_setmanes_completes' in input) out.dinar_setmanes_completes = weekList(input.dinar_setmanes_completes);
+    if ('extras' in input) {
+      const valid = new Set((catalog.tariffs?.extras ?? []).filter((x) => x.active).map((x) => x.id));
+      out.extras = [...new Set((Array.isArray(input.extras) ? input.extras : []).filter((x) => typeof x === 'string' && valid.has(x)))];
+    }
     if ('dinar_dies_concrets' in input) {
       const days = Array.isArray(input.dinar_dies_concrets) ? input.dinar_dies_concrets : [];
       out.dinar_dies_concrets = [...new Set(days.map(isoDate).filter(Boolean))];

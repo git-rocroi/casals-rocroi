@@ -51,7 +51,7 @@ export function createContracts({ store, catalog, insc, settings, today }) {
   }
 
   const snapshotGross = (eco) => ({
-    suma_matins: eco.suma_matins, suma_tardes: eco.suma_tardes, suma_dinars: eco.suma_dinars,
+    suma_matins: eco.suma_matins, suma_tardes: eco.suma_tardes, suma_dinars: eco.suma_dinars, suma_extres: eco.suma_extres,
     descompte_tot_dia: eco.descompte_tot_dia, tarifes_pendents: false, lines: eco.lines,
   });
 

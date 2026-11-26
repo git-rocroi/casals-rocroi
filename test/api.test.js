@@ -651,3 +651,70 @@ test('preus editables per l\'admin: tarifes, dinar, monoparental i dates', async
   assert.equal((await adminJar.call('PUT', '/api/admin/tariffs', { lunch: { per_week: -3 } })).status, 422);
   await adminJar.call('PUT', '/api/admin/tariffs', { lunch: cur.lunch, discounts: cur.discounts, tiers: cur.tiers });
 });
+
+// ---------------------------------------------------------------- tot configurable des de l'admin
+test('admin: grup nou + assignació de Summer Camp + més setmanes als preus + extres que la família pot afegir', async () => {
+  const put = (b) => adminJar.call('PUT', '/api/admin/tariffs', b);
+  assert.equal((await put({ max_weeks: 7 })).data.tariffs.prices.tarda.pvp.length, 7);
+  assert.equal((await put({ max_weeks: 20 })).status, 422);
+  const g = await put({ new_groups: [{ id: 'summer_camp', label: 'Summer Camp' }] });
+  assert.equal(g.status, 200, JSON.stringify(g.data));
+  assert.equal(g.data.tariffs.prices.mati.summer_camp.pvp.length, 7);
+  assert.equal((await put({ new_groups: [{ id: 'Mal Id', label: 'x' }] })).status, 422);
+  const row = [30, 60, 90, 120, 150, 180, 210];
+  const prices = structuredClone(g.data.tariffs.prices);
+  for (const tier of ['pre_ss', 'promo', 'pvp']) {
+    prices.mati.summer_camp[tier] = row;
+    prices.tot_dia.summer_camp[tier] = row;
+  }
+  assert.equal((await put({ prices, type_group: { 'SUMMER CAMP': 'summer_camp', 'NO EXISTEIX': 'summer_camp' } })).status, 200);
+  assert.equal((await put({ type_group: { 'SUMMER CAMP': 'inventat' } })).status, 422);
+  const ex = await put({ extras: [{ label: 'Samarreta oficial', price: 12.5, unit: 'inscripcio' }, { label: 'Material', price: 4, unit: 'setmana' }, { label: 'Antic', price: 1, active: false }] });
+  assert.equal(ex.status, 200, JSON.stringify(ex.data));
+  const ids = ex.data.tariffs.extras.map((x) => x.id);
+  assert.deepEqual(ids, ['samarreta_oficial', 'material', 'antic']);
+  const cat = (await fetch(`${base}/api/catalog`).then((r) => r.json()));
+  assert.deepEqual(cat.extras.map((x) => x.id), ['samarreta_oficial', 'material']); // només els actius
+
+  const { t, id } = await readyFamily('extres@test.cat');
+  await uploadAll(t, id);
+  const cal = { ...validForm().calendar, tipus_casal: 'SUMMER CAMP', setmanes_mati: ['w01', 'w02', 'w03'], setmanes_tarda: [], requereix_dinar: false, dinar_setmanes_completes: [], dinar_dies_concrets: [], extras: ['samarreta_oficial', 'material', 'antic', 'fals'] };
+  assert.equal((await t.call('PATCH', `/api/inscriptions/${id}`, { calendar: cal })).status, 200);
+  const q = (await t.call('POST', `/api/inscriptions/${id}/quotes`, {})).data.quote;
+  // Summer Camp 3 setm. = 90 + samarreta 12,50 + material 3 setm. x 4 = 12 (l'extra inactiu i l'inventat s'ignoren)
+  assert.equal(q.economy.suma_extres, 24.5);
+  assert.equal(q.economy.total_brut, 114.5);
+  assert.deepEqual(q.economy.lines.filter((l) => l.key === 'extra').map((l) => l.amount), [12.5, 12]);
+  assert.equal(q.economy.tarifes_pendents, false);
+  // 7 setmanes = un sol preu (ja no s'encadenen blocs de 5 + resta)
+  const cal7 = { ...cal, setmanes_mati: ['w01', 'w02', 'w03', 'w04', 'w05', 'w06', 'w07'], extras: [] };
+  await t.call('PATCH', `/api/inscriptions/${id}`, { calendar: cal7 });
+  assert.equal((await t.call('POST', `/api/inscriptions/${id}/quotes`, {})).data.quote.economy.total_brut, 210);
+  // el descompte monoparental no s'aplica als extres: es comprova al motor
+  await put({ max_weeks: 5 });
+});
+
+test('admin: SMTP (contrasenya xifrada) i regla de temporada configurables', async () => {
+  const bad = await adminJar.call('PUT', '/api/admin/settings', { smtp: { host: 'mail rocroi', port: 587 } });
+  assert.equal(bad.status, 422);
+  const ok = await adminJar.call('PUT', '/api/admin/settings', { smtp: { host: 'smtp.rocroi.test', port: 465, secure: true, user: 'casals@rocroi.test', pass: 'super-secret-pass', from: 'Casals <casals@rocroi.test>' } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.equal(ok.data.settings.smtp.pass_set, true);
+  assert.ok(!JSON.stringify(ok.data).includes('super-secret-pass'));
+  const stored = await fs.readFile(path.join(tmp, 'data', 'settings.json'), 'utf8');
+  assert.ok(!stored.includes('super-secret-pass'), 'la contrasenya SMTP es desa xifrada');
+  const again = await adminJar.call('PUT', '/api/admin/settings', { smtp: { port: 587, secure: false } }); // sense pass: es conserva
+  assert.equal(again.data.settings.smtp.pass_set, true);
+  assert.equal((await adminJar.call('GET', '/api/admin/settings')).data.mail_configured, true);
+  assert.equal((await adminJar.call('PUT', '/api/admin/settings', { smtp: { clear_pass: true } })).data.settings.smtp.pass_set, false);
+  await adminJar.call('PUT', '/api/admin/settings', { smtp: { host: '' } });
+
+  // temporada: validació i bloqueig quan hi ha pressupostos acceptats
+  assert.equal((await adminJar.call('PUT', '/api/admin/settings', { season: { start_anchor: '13-40', end_anchor: '09-01' } })).status, 422);
+  assert.equal((await adminJar.call('PUT', '/api/admin/settings', { season: { start_anchor: '09-01', end_anchor: '06-22' } })).status, 422);
+  const lock = await adminJar.call('PUT', '/api/admin/settings', { season: { start_anchor: '06-29', end_anchor: '09-01' } });
+  assert.equal(lock.status, 409);
+  assert.equal(lock.data.error.code, 'season_locked');
+  // la mateixa temporada no és un canvi
+  assert.equal((await adminJar.call('PUT', '/api/admin/settings', { season: { start_anchor: '06-22', end_anchor: '09-01' } })).status, 200);
+});

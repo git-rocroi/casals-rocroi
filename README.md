@@ -109,3 +109,13 @@ L'admin pot anul·lar un pressupost (desbloqueja setmanes i tarifa) mentre no hi
 ## Aspecte (tema)
 
 Tot l'aspecte visual (colors, tipografia, arrodoniments, capçalera, bàner d'inici de sessió) és a `public/theme.css`, amb variables al `:root`. Identitat RocRoi: logo a `public/brand/logo.svg` (o `logo.png`), tipografies Barlow / Barlow Condensed a `public/brand/fonts/`, botons CTA en groc rgb(247,227,37) amb text negre, i franja vermella/groga del logo. Els PDF de pressupost i rebut segueixen els mateixos colors.
+
+## Tot configurable des de l'admin ("Tarifes i configuració")
+
+Cap dada de negoci està fixada al codi: l'admin pot canviar des de `#/admin/tarifes`
+- **Preus** (matí per grup, tarda, tot el dia), **dates de canvi de tarifa**, **dinar** i **% monoparental**.
+- **Tipus de casal → grup de preus** (p. ex. assignar Summer Camp a un grup) i **crear grups nous** amb els seus preus.
+- **Nombre de setmanes de les taules de preus** (1-12): ampliar-lo serveix per a packs (p. ex. 10 setmanes = temporada completa). Cada columna és el preu total d'aquell nombre de setmanes.
+- **Extres** (samarreta, material, menús…): preu fix per inscripció o per setmana de casal; les famílies els poden afegir al pressupost. No entren a la base del descompte monoparental.
+- **Regla de la temporada** (dates MM-DD d'inici i final, que defineixen la primera i l'última setmana). No es pot canviar si hi ha pressupostos acceptats.
+- **Dades de l'organització** (fiscals, IBAN, IVA, textos) i **servidor de correu SMTP** (la contrasenya es desa xifrada; si no n'hi ha, es fan servir les variables SMTP_* del `.env`).

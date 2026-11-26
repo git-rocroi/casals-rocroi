@@ -88,6 +88,18 @@ export function computeGross(cal, T, tierId, weeks = []) {
     lines.push({ key: 'dinar_dies', concept: `Servei de dinar — dies solts (${lunchDays.length} x ${T.lunch.per_day} EUR)`, detail: lunchDays.map((d) => d.split('-').reverse().join('/')).join(', '), amount: eur(a) });
   }
 
+  // extres del catàleg (samarreta, material, menús…): preu fix per inscripció o per setmana de casal
+  let extres = 0;
+  const distinctWeeks = new Set([...(cal.setmanes_mati ?? []), ...(cal.setmanes_tarda ?? [])]).size;
+  for (const x of T.extras ?? []) {
+    if (!x.active || !(cal.extras ?? []).includes(x.id)) continue;
+    const qty = x.unit === 'setmana' ? distinctWeeks : 1;
+    if (!qty) continue;
+    const a = qty * cents(x.price);
+    extres += a;
+    lines.push({ key: 'extra', concept: x.unit === 'setmana' ? `${x.label} (${qty} setm. x ${x.price} EUR)` : x.label, detail: '', amount: eur(a) });
+  }
+
   // descompte "casal tot el dia + dinar": setmanes amb matí + tarda + dinar de setmana completa
   let combo = 0;
   if (lunchWeeks.length) {
@@ -112,6 +124,7 @@ export function computeGross(cal, T, tierId, weeks = []) {
     suma_matins: eur(mati),
     suma_tardes: eur(tarda),
     suma_dinars: eur(dinars),
+    suma_extres: eur(extres),
     descompte_tot_dia: eur(combo),
     tarifes_pendents: pendents,
     lines,
@@ -138,8 +151,9 @@ export function computeEconomy(rec, catalog, refDate) {
 
   const preuCasal = cents(g.suma_matins) + cents(g.suma_tardes);
   const dinars = cents(g.suma_dinars);
+  const extres = cents(g.suma_extres ?? 0);
   const combo = cents(g.descompte_tot_dia);
-  const totalBrut = preuCasal + dinars - combo;
+  const totalBrut = preuCasal + dinars + extres - combo;
 
   const dteOverride = rec.admin?.dte_override;
   let pct = 0;
@@ -151,7 +165,8 @@ export function computeEconomy(rec, catalog, refDate) {
     pct = T.discounts.monoparental_percent;
     dteOrigen = 'monoparental';
   }
-  const base = T.discounts.applies_to === 'casal' ? preuCasal - combo : totalBrut;
+  // els extres (samarreta, material…) no entren a la base del descompte
+  const base = T.discounts.applies_to === 'casal' ? preuCasal - combo : totalBrut - extres;
   const descompte = Math.round((base * pct) / 100);
 
   return {
@@ -159,6 +174,7 @@ export function computeEconomy(rec, catalog, refDate) {
     suma_tardes: g.suma_tardes,
     preu_casal: eur(preuCasal),
     suma_dinars: g.suma_dinars,
+    suma_extres: g.suma_extres ?? 0,
     descompte_tot_dia: g.descompte_tot_dia,
     total_brut: eur(totalBrut),
     dte_percentatge: pct,

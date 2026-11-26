@@ -61,6 +61,7 @@ export function buildRoutes(d) {
       payment_methods: catalog.payment_methods,
       max_payments: catalog.max_payments,
       lunch: catalog.tariffs.lunch,
+      extras: (catalog.tariffs.extras ?? []).filter((x) => x.active),
       discounts: catalog.tariffs.discounts,
       tiers: catalog.tariffs.tiers,
       min_age_dni_required: catalog.min_age_dni_required,
@@ -376,13 +377,20 @@ export function buildRoutes(d) {
   });
 
   add('GET', '/api/admin/settings', 'admin', async (ctx) => {
-    ctx.json(200, { settings: settings.current(), missing_fiscal: settings.missingFiscal(), mail_configured: mailer.configured });
+    ctx.json(200, { settings: settings.view(), missing_fiscal: settings.missingFiscal(), mail_configured: mailer.configured, weeks: catalog.weeks });
   });
 
   add('PUT', '/api/admin/settings', 'admin', async (ctx) => {
-    const s = await settings.update(await ctx.body(), ctx.user.id);
-    await act(ctx, 'admin.settings_update', {});
-    ctx.json(200, { settings: s, missing_fiscal: settings.missingFiscal() });
+    const body = await ctx.body();
+    const s0 = catalog.season;
+    if (body?.season && settings.validSeason(body.season) && (body.season.start_anchor !== s0.start_anchor || body.season.end_anchor !== s0.end_anchor)) {
+      // canviar la temporada reassigna les setmanes (w01, w02…): no es permet si ja hi ha pressupostos acceptats
+      const locked = (await insc.listAll({})).filter((r) => ['pendent_pagament', 'pagat', 'rebut_emes'].includes(r.contract_status));
+      if (locked.length) throw new HttpError(409, 'season_locked', `No es pot canviar la temporada: hi ha ${locked.length} inscripcions amb pressupost acceptat. Cal anul·lar-los primer.`);
+    }
+    await settings.update(body, ctx.user.id);
+    await act(ctx, 'admin.settings_update', { sections: Object.keys(body ?? {}) });
+    ctx.json(200, { settings: settings.view(), missing_fiscal: settings.missingFiscal(), mail_configured: mailer.configured, weeks: catalog.weeks });
   });
 
   // ===================== contractació: pressupost -> compra -> alta -> rebut =====================

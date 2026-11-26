@@ -283,6 +283,7 @@ function econContent(e) {
   return [
     h('div', { class: 'econ' },
       row('Matins', e.suma_matins), row('Tardes', e.suma_tardes), row('Dinars', e.suma_dinars),
+      e.suma_extres ? row('Extres', e.suma_extres) : null,
       e.descompte_tot_dia ? row('Descompte «tot el dia»', -e.descompte_tot_dia) : null,
       e.dte_percentatge ? row(`Descompte (${e.dte_percentatge}%)`, -e.descompte) : null,
       row('Total', e.valor_total, 'total'), row('Pagat', e.imports_pagats), row('Pendent de pagament', e.pendent_de_pagament, 'pend')),
@@ -405,6 +406,16 @@ function stepCalendar(ctx) {
     h('h3', {}, 'Servei de dinar'),
     fYesNo(ctx, 'calendar.requereix_dinar', 'Necessites servei de dinar?', { hint: `Preus del servei de dinar: 1 setmana: ${cat.lunch.per_week}€; 1 dia: ${cat.lunch.per_day}€.` }),
     c.requereix_dinar === true ? [fWeeks(ctx, 'calendar.dinar_setmanes_completes', 'Setmanes completes de dinar'), dayList()] : null,
+    cat.extras?.length ? [h('h3', {}, 'Extres'),
+      h('fieldset', { class: 'fieldset' }, h('legend', {}, 'Afegeix al pressupost'),
+        h('div', { class: 'choices' }, cat.extras.map((x) => h('label', {},
+          h('input', { type: 'checkbox', checked: (c.extras ?? []).includes(x.id), onchange: (e) => {
+            const set = new Set(c.extras ?? []);
+            e.target.checked ? set.add(x.id) : set.delete(x.id);
+            c.extras = [...set];
+            ctx.changed();
+            ctx.rerender();
+          } }), ` ${x.label} — ${x.price} €${x.unit === 'setmana' ? ' per setmana' : ''}`))))] : null,
     h('div', { class: 'card' }, h('h3', {}, 'Resum econòmic'), econBox(ctx)));
 }
 
@@ -897,56 +908,153 @@ async function adminDetailView(id) {
 }
 
 async function tariffsView() {
-  const [{ tariffs: t0 }, { settings: s0, missing_fiscal, mail_configured }] = await Promise.all([api('GET', '/api/admin/tariffs'), api('GET', '/api/admin/settings')]);
+  const load = () => Promise.all([api('GET', '/api/admin/tariffs'), api('GET', '/api/admin/settings')]);
+  let [{ tariffs: t0 }, { settings: s0, missing_fiscal, mail_configured, weeks }] = await load();
   const t = structuredClone(t0);
+  t.extras ??= [];
   const org = { ...s0.org };
-  const numIn = (get, set, w) => h('input', { type: 'number', min: '0', step: '0.01', value: get() ?? '', class: 'pricein', oninput: (e) => set(e.target.value) });
+  const smtp = { ...s0.smtp, pass: '' };
+  const season = { start_anchor: s0.season.start_anchor, end_anchor: s0.season.end_anchor };
+  const redraw = () => draw();
+  const numIn = (get, set) => h('input', { type: 'number', min: '0', step: '0.01', value: get() ?? '', class: 'pricein', oninput: (e) => set(e.target.value) });
+  const textIn = (get, set, attrs = {}) => h('input', { type: 'text', value: get() ?? '', oninput: (e) => set(e.target.value), ...attrs });
+  const nWeeks = () => Object.values(t.prices.tarda)[0].length;
   const arr = (a) => a.map((_, i) => h('td', {}, numIn(() => a[i], (v) => (a[i] = v === '' ? null : v))));
   const tierLabel = (id) => t.tiers.find((x) => x.id === id)?.label ?? id;
-  const week = (i) => `${i + 1} setm.`;
   const priceTable = (title, nodeByTier) => h('div', { class: 'card' }, h('h3', {}, title),
-    h('div', { class: 'tablewrap' }, h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, h('th', {}, 'Tarifa'), [0, 1, 2, 3, 4].map((i) => h('th', {}, week(i))))),
+    h('div', { class: 'tablewrap' }, h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, h('th', {}, 'Tarifa'), Array.from({ length: nWeeks() }, (_, i) => h('th', {}, `${i + 1} setm.`)))),
       h('tbody', {}, Object.entries(nodeByTier).map(([tier, a]) => h('tr', {}, h('th', {}, tierLabel(tier)), arr(a)))))));
-  const orgField = (k, label, opts = {}) => h('label', { class: 'field' }, label, opts.area ? (() => { const ta = h('textarea', { oninput: (e) => (org[k] = e.target.value) }); ta.value = org[k] ?? ''; return ta; })() : h('input', { type: 'text', value: org[k] ?? '', oninput: (e) => (org[k] = e.target.value) }), opts.hint ? h('div', { class: 'hint' }, opts.hint) : null);
-  async function saveTariffs() {
+  const orgField = (k, label, opts = {}) => h('label', { class: 'field' }, label, opts.area
+    ? (() => { const ta = h('textarea', { oninput: (e) => (org[k] = e.target.value) }); ta.value = org[k] ?? ''; return ta; })()
+    : textIn(() => org[k], (v) => (org[k] = v)), opts.hint ? h('div', { class: 'hint' }, opts.hint) : null);
+
+  const putTariffs = async (body, okMsg) => {
     try {
-      const r = await api('PUT', '/api/admin/tariffs', { tiers: t.tiers, lunch: t.lunch, discounts: t.discounts, prices: t.prices });
-      Object.assign(state.catalog, { lunch: r.tariffs.lunch, discounts: r.tariffs.discounts, tiers: r.tariffs.tiers });
-      toast('Tarifes desades. S\'apliquen a les inscripcions que encara no han acceptat pressupost.');
-    } catch (e) { toast(e.message, true); }
-  }
-  async function saveOrg() {
+      const r = await api('PUT', '/api/admin/tariffs', body);
+      Object.assign(state.catalog, { lunch: r.tariffs.lunch, discounts: r.tariffs.discounts, tiers: r.tariffs.tiers, extras: (r.tariffs.extras ?? []).filter((x) => x.active) });
+      if (okMsg) toast(okMsg);
+      return r.tariffs;
+    } catch (e) { toast(e.message, true); return null; }
+  };
+  const saveTariffs = async () => {
+    const r = await putTariffs({ tiers: t.tiers, lunch: t.lunch, discounts: t.discounts, prices: t.prices, type_group: t.type_group, groups: t.groups, extras: t.extras }, 'Tarifes desades. S\'apliquen a les inscripcions que encara no han acceptat pressupost.');
+    if (r) { Object.assign(t, structuredClone(r)); redraw(); }
+  };
+  const resizeWeeks = async (n) => {
+    const r = await putTariffs({ max_weeks: n }, `Els preus ara són per a 1 a ${n} setmanes. Omple les noves columnes.`);
+    if (r) { t.prices = structuredClone(r.prices); redraw(); }
+  };
+  const addGroup = async (id, label) => {
+    const r = await putTariffs({ new_groups: [{ id, label }] }, 'Grup creat. Ara n\'has d\'omplir els preus.');
+    if (r) { t.groups = structuredClone(r.groups); t.prices = structuredClone(r.prices); redraw(); }
+  };
+  const saveOrg = async () => {
     try { await api('PUT', '/api/admin/settings', { org }); toast('Dades de l\'organització desades'); } catch (e) { toast(e.message, true); }
+  };
+  const saveSmtp = async () => {
+    try {
+      const r = await api('PUT', '/api/admin/settings', { smtp: { host: smtp.host, port: smtp.port, secure: smtp.secure, starttls: smtp.starttls, user: smtp.user, from: smtp.from, pass: smtp.pass } });
+      smtp.pass = '';
+      smtp.pass_set = r.settings.smtp.pass_set;
+      mail_configured = r.mail_configured;
+      toast('Configuració de correu desada');
+      redraw();
+    } catch (e) { toast(e.message, true); }
+  };
+  const saveSeason = async () => {
+    try {
+      const r = await api('PUT', '/api/admin/settings', { season });
+      weeks = r.weeks;
+      toast(`Temporada desada: ${r.weeks.length} setmanes`);
+      redraw();
+    } catch (e) { toast(e.message, true); }
+  };
+
+  const extrasCard = () => {
+    const row = (x, idx) => h('tr', {},
+      h('td', {}, textIn(() => x.label, (v) => (x.label = v), { placeholder: 'p. ex. Samarreta oficial' })),
+      h('td', {}, numIn(() => x.price, (v) => (x.price = v))),
+      h('td', {}, h('select', { onchange: (e) => (x.unit = e.target.value) }, h('option', { value: 'inscripcio', selected: x.unit !== 'setmana' }, 'Per inscripció'), h('option', { value: 'setmana', selected: x.unit === 'setmana' }, 'Per setmana de casal'))),
+      h('td', {}, h('input', { type: 'checkbox', checked: x.active !== false, onchange: (e) => (x.active = e.target.checked) })),
+      h('td', {}, h('button', { class: 'danger small', type: 'button', onclick: () => { t.extras.splice(idx, 1); redraw(); } }, 'Treu')));
+    return h('div', { class: 'card' }, h('h2', {}, 'Extres (samarreta, material, menús…)'),
+      h('p', { class: 'muted small' }, 'Productes que la família pot afegir al pressupost, amb preu fix per inscripció o per cada setmana de casal. Els extres no entren a la base del descompte monoparental. Si no n\'hi ha, no es mostra res a les famílies.'),
+      t.extras.length ? h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['Nom', 'Preu (€)', 'Es cobra', 'Actiu', ''].map((x) => h('th', {}, x)))), h('tbody', {}, t.extras.map(row))) : h('p', { class: 'muted' }, 'Encara no hi ha cap extra.'),
+      h('button', { class: 'secondary', type: 'button', onclick: () => { t.extras.push({ label: '', price: 0, unit: 'inscripcio', active: true }); redraw(); } }, '+ Afegeix un extra'));
+  };
+
+  const typesCard = () => {
+    const newId = h('input', { type: 'text', placeholder: 'identificador (p. ex. sup)', pattern: '[a-z][a-z0-9_]{1,30}' });
+    const newLabel = h('input', { type: 'text', placeholder: 'Nom (p. ex. Campus SUP)' });
+    return h('div', { class: 'card' }, h('h2', {}, 'Tipus de casal i grups de preus'),
+      h('p', { class: 'muted small' }, 'Cada tipus de casal de matí cobra segons un grup de preus. Els tipus sense grup (p. ex. Summer Camp) surten com a "tarifa pendent" fins que els assignis un grup amb preus.'),
+      h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, h('th', {}, 'Tipus de casal'), h('th', {}, 'Grup de preus'))),
+        h('tbody', {}, Object.keys(t.type_group).map((type) => h('tr', {}, h('td', {}, type),
+          h('td', {}, h('select', { onchange: (e) => (t.type_group[type] = e.target.value || null) }, h('option', { value: '' }, '— sense tarifa —'),
+            Object.entries(t.groups).map(([g, v]) => h('option', { value: g, selected: t.type_group[type] === g }, v.label)))))))),
+      h('h3', {}, 'Grups'),
+      h('div', { class: 'row' }, Object.entries(t.groups).map(([g, v]) => h('label', { class: 'field' }, g, textIn(() => v.label, (x) => (v.label = x))))),
+      h('div', { class: 'row' }, h('label', { class: 'field' }, 'Nou grup', newId), h('label', { class: 'field' }, 'Nom', newLabel),
+        h('button', { class: 'secondary', type: 'button', onclick: () => addGroup(newId.value.trim(), newLabel.value.trim()) }, '+ Crea el grup')),
+      h('div', { class: 'row' }, h('label', { class: 'field' }, 'Setmanes de les taules de preus',
+        h('select', { onchange: (e) => resizeWeeks(Number(e.target.value)) }, Array.from({ length: 12 }, (_, i) => i + 1).map((n) => h('option', { value: n, selected: n === nWeeks() }, `${n} setmanes`))),
+        h('div', { class: 'hint' }, 'Amplia-ho per a un pack (p. ex. 10 setmanes = temporada completa): cada columna és el preu total per a aquest nombre de setmanes. Si una família tria més setmanes que columnes, es combinen blocs.'))));
+  };
+
+  const seasonCard = () => h('div', { class: 'card' }, h('h2', {}, `Setmanes de la temporada ${t.year}`),
+    h('p', { class: 'muted small' }, 'La primera setmana és la (dilluns a divendres) que conté la data d\'inici; l\'última, la que conté la data final. Format MM-DD. Es regenera sol cada any.'),
+    h('div', { class: 'row' }, h('label', { class: 'field' }, 'Data d\'inici (MM-DD)', textIn(() => season.start_anchor, (v) => (season.start_anchor = v), { placeholder: '06-22' })),
+      h('label', { class: 'field' }, 'Data final (MM-DD)', textIn(() => season.end_anchor, (v) => (season.end_anchor = v), { placeholder: '09-01' })),
+      h('button', { type: 'button', onclick: saveSeason }, 'Desa la temporada')),
+    h('p', { class: 'small' }, `${weeks.length} setmanes: ${weeks[0]?.label} → ${weeks.at(-1)?.label}`),
+    h('p', { class: 'muted small' }, 'Per seguretat no es pot canviar si ja hi ha pressupostos acceptats.'));
+
+  const smtpCard = () => h('div', { class: 'card' }, h('h2', {}, 'Servei de correu (SMTP)'),
+    h('p', { class: smtp.host || mail_configured ? 'muted' : 'note bad' }, mail_configured ? 'El correu està configurat. Es fa servir per a la recuperació de contrasenya.' : 'Correu sense configurar: les famílies no poden recuperar la contrasenya.'),
+    h('div', { class: 'row' }, h('label', { class: 'field' }, 'Servidor SMTP', textIn(() => smtp.host, (v) => (smtp.host = v), { placeholder: 'smtp.exemple.com', autocomplete: 'off' })),
+      h('label', { class: 'field' }, 'Port', h('input', { type: 'number', value: smtp.port, oninput: (e) => (smtp.port = e.target.value) })),
+      h('label', { class: 'field' }, 'Seguretat', h('select', { onchange: (e) => (smtp.secure = e.target.value === 'tls') },
+        h('option', { value: 'starttls', selected: !smtp.secure }, 'STARTTLS (587)'), h('option', { value: 'tls', selected: smtp.secure }, 'TLS directe (465)')))),
+    h('div', { class: 'row' }, h('label', { class: 'field' }, 'Usuari', textIn(() => smtp.user, (v) => (smtp.user = v), { autocomplete: 'off' })),
+      h('label', { class: 'field' }, 'Contrasenya', h('input', { type: 'password', autocomplete: 'new-password', placeholder: smtp.pass_set ? '•••••••• (desada; deixa-ho buit per no canviar-la)' : '', oninput: (e) => (smtp.pass = e.target.value) })),
+      h('label', { class: 'field' }, 'Remitent', textIn(() => smtp.from, (v) => (smtp.from = v), { placeholder: 'Casals RocRoi <casals@rocroi.com>' }))),
+    h('div', { class: 'row tight' }, h('button', { type: 'button', onclick: saveSmtp }, 'Desa'),
+      h('button', { class: 'secondary', type: 'button', onclick: async () => { try { const r = await api('POST', '/api/admin/mail/test', {}); toast(r.ok ? `Correu de prova enviat a ${r.to}` : 'No s\'ha pogut enviar (mira el log del servidor)', !r.ok); } catch (e) { toast(e.message, true); } } }, 'Envia un correu de prova al meu correu')),
+    h('p', { class: 'muted small' }, 'La contrasenya es desa xifrada. Si deixes el servidor buit, s\'utilitzen les variables SMTP_* del fitxer .env.'));
+
+  function draw() {
+    mount(layout(h('div', {},
+      h('h1', {}, `Tarifes ${t.year} i configuració`),
+      missing_fiscal.length ? h('div', { class: 'note bad' }, 'Falten dades fiscals imprescindibles per als pressupostos i les factures: ', missing_fiscal.map((k) => ({ legal_name: 'raó social', nif: 'NIF', address: 'adreça', iban: 'IBAN' }[k])).join(', '), '.') : null,
+      h('div', { class: 'card' }, h('h2', {}, 'Dates de canvi de tarifa'),
+        h('p', { class: 'muted small' }, 'Cada tarifa s\'aplica fins al dia indicat (inclòs). Després s\'aplica la següent. La darrera (PVP) no caduca.'),
+        h('div', { class: 'row' }, t.tiers.slice(0, -1).map((x) => h('label', { class: 'field' }, `${x.label} fins al`, h('input', { type: 'date', value: x.until, onchange: (e) => (x.until = e.target.value) })))),
+        h('h2', {}, 'Dinar i descomptes'),
+        h('div', { class: 'row' },
+          h('label', { class: 'field' }, 'Dinar, setmana completa (€)', numIn(() => t.lunch.per_week, (v) => (t.lunch.per_week = v))),
+          h('label', { class: 'field' }, 'Dinar, dia solt (€)', numIn(() => t.lunch.per_day, (v) => (t.lunch.per_day = v))),
+          h('label', { class: 'field' }, 'Descompte família monoparental (%)', numIn(() => t.discounts.monoparental_percent, (v) => (t.discounts.monoparental_percent = v))))),
+      typesCard(),
+      ...Object.entries(t.prices.mati).map(([g, o]) => priceTable(`Matí · ${t.groups[g]?.label ?? g}`, o)),
+      priceTable('Tarda', t.prices.tarda),
+      ...Object.entries(t.prices.tot_dia).map(([g, o]) => priceTable(`Matí + dinar + tarda (tot el dia) · ${t.groups[g]?.label ?? g}`, o)),
+      h('div', { class: 'note info' }, 'Cada columna és el preu total per a aquest nombre de setmanes. Les caselles buides compten com a "tarifa pendent".'),
+      extrasCard(),
+      h('p', {}, h('button', { class: 'accent', onclick: saveTariffs }, 'Desa les tarifes i els extres')),
+      seasonCard(),
+      h('div', { class: 'card' }, h('h2', {}, 'Dades de l\'organització (pressupostos i factures)'),
+        h('div', { class: 'row' }, orgField('name', 'Nom comercial'), orgField('legal_name', 'Raó social'), orgField('nif', 'NIF')),
+        h('div', { class: 'row' }, orgField('address', 'Adreça'), orgField('city', 'Codi postal i ciutat')),
+        h('div', { class: 'row' }, orgField('phone', 'Telèfon'), orgField('email', 'Correu')),
+        h('div', { class: 'row' }, orgField('iban', 'IBAN'), orgField('bizum', 'Bizum (telèfon)')),
+        orgField('payment_instructions', 'Instruccions de pagament per a les famílies', { area: true }),
+        h('label', { class: 'field' }, 'IVA inclòs en els preus (%)', numIn(() => org.vat_percent, (v) => (org.vat_percent = v)), h('div', { class: 'hint' }, '0 = operació exempta d\'IVA. Si és més gran, els preus s\'entenen amb IVA inclòs i la factura en mostra el desglossament. Confirma-ho amb la gestoria.')),
+        orgField('tax_note', 'Nota fiscal / IVA (peu dels documents)', { area: true, hint: 'P. ex. "Operació exempta d\'IVA segons l\'art. 20 de la Llei 37/1992". Confirmar amb la gestoria.' }),
+        orgField('footer', 'Peu de pàgina addicional', { area: true }),
+        h('button', { onclick: saveOrg }, 'Desa les dades')),
+      smtpCard())));
   }
-  mount(layout(h('div', {},
-    h('h1', {}, `Tarifes ${t.year} i configuració`),
-    missing_fiscal.length ? h('div', { class: 'note bad' }, 'Falten dades fiscals imprescindibles per als pressupostos i les factures: ', missing_fiscal.map((k) => ({ legal_name: 'raó social', nif: 'NIF', address: 'adreça', iban: 'IBAN' }[k])).join(', '), '.') : null,
-    h('div', { class: 'card' }, h('h2', {}, 'Dates de canvi de tarifa'),
-      h('p', { class: 'muted small' }, 'Cada tarifa s\'aplica fins al dia indicat (inclòs). Després s\'aplica la següent. La darrera (PVP) no caduca.'),
-      h('div', { class: 'row' }, t.tiers.slice(0, -1).map((x) => h('label', { class: 'field' }, `${x.label} fins al`, h('input', { type: 'date', value: x.until, onchange: (e) => (x.until = e.target.value) })))),
-      h('h2', {}, 'Dinar i descomptes'),
-      h('div', { class: 'row' },
-        h('label', { class: 'field' }, 'Dinar, setmana completa (€)', numIn(() => t.lunch.per_week, (v) => (t.lunch.per_week = v))),
-        h('label', { class: 'field' }, 'Dinar, dia solt (€)', numIn(() => t.lunch.per_day, (v) => (t.lunch.per_day = v))),
-        h('label', { class: 'field' }, 'Descompte família monoparental (%)', numIn(() => t.discounts.monoparental_percent, (v) => (t.discounts.monoparental_percent = v))))),
-    ...Object.entries(t.prices.mati).map(([g, o]) => priceTable(`Matí · ${t.groups[g].label}`, o)),
-    priceTable('Tarda', t.prices.tarda),
-    ...Object.entries(t.prices.tot_dia).map(([g, o]) => priceTable(`Matí + dinar + tarda (tot el dia) · ${t.groups[g].label}`, o)),
-    h('div', { class: 'note info' }, 'Els preus són el total per a 1, 2, 3, 4 o 5 setmanes. Per a més de 5 setmanes es combinen blocs de 5 + la resta. Els tipus sense tarifa (p. ex. Summer Camp) queden com a "tarifa pendent".'),
-    h('p', {}, h('button', { class: 'accent', onclick: saveTariffs }, 'Desa les tarifes')),
-    h('div', { class: 'card' }, h('h2', {}, 'Dades de l\'organització (pressupostos i factures)'),
-      h('div', { class: 'row' }, orgField('name', 'Nom comercial'), orgField('legal_name', 'Raó social'), orgField('nif', 'NIF')),
-      h('div', { class: 'row' }, orgField('address', 'Adreça'), orgField('city', 'Codi postal i ciutat')),
-      h('div', { class: 'row' }, orgField('phone', 'Telèfon'), orgField('email', 'Correu')),
-      h('div', { class: 'row' }, orgField('iban', 'IBAN'), orgField('bizum', 'Bizum (telèfon)')),
-      orgField('payment_instructions', 'Instruccions de pagament per a les famílies', { area: true }),
-      h('label', { class: 'field' }, 'IVA inclòs en els preus (%)', numIn(() => org.vat_percent, (v) => (org.vat_percent = v)), h('div', { class: 'hint' }, '0 = operació exempta d\'IVA. Si és més gran, els preus s\'entenen amb IVA inclòs i la factura en mostra el desglossament. Confirma-ho amb la gestoria.')),
-      orgField('tax_note', 'Nota fiscal / IVA (peu dels documents)', { area: true, hint: 'P. ex. "Operació exempta d\'IVA segons l\'art. 20 de la Llei 37/1992". Confirmar amb la gestoria.' }),
-      orgField('footer', 'Peu de pàgina addicional', { area: true }),
-      h('button', { onclick: saveOrg }, 'Desa les dades')),
-    h('div', { class: 'card' }, h('h2', {}, 'Servei de correu'),
-      h('p', { class: 'muted' }, mail_configured ? 'SMTP configurat. Es fa servir per a la recuperació de contrasenya.' : 'SMTP no configurat (variables SMTP_* al fitxer .env). Sense correu, les famílies no poden recuperar la contrasenya.'),
-      h('button', { class: 'secondary', onclick: async () => { try { const r = await api('POST', '/api/admin/mail/test', {}); toast(r.ok ? `Correu de prova enviat a ${r.to}` : 'No s\'ha pogut enviar (mira el log del servidor)', !r.ok); } catch (e) { toast(e.message, true); } } }, 'Envia un correu de prova al meu correu')))));
+  draw();
 }
 
 async function auditView() {
