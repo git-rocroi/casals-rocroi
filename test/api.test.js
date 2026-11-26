@@ -49,7 +49,7 @@ const validForm = (email) => ({
     adreca_ciutat: 'Vilanova i la Geltrú', adreca_codi_postal: '08800', adreca_provincia: 'Barcelona',
   },
   participant: {
-    infant_nom: 'Pau', infant_cognoms: 'Serra Puig', data_naixement: '2016-05-10', talla_samarreta: '10',
+    infant_nom: 'Pau', infant_cognoms: 'Serra Puig', data_naixement: '2016-05-10', talla_samarreta: '10', sexe: 'nena',
     dni_nie: '', num_cat_salut: 'SEPA1234567890', escola_i_curs: 'Escola Mar, 4t', te_malaltia: true,
     malaltia_detall: 'Al·lèrgia a les nous', cartilla_vacunacio_dia: true, sap_nedar: true, apte_esport: true, ve_amb_grup: false,
   },
@@ -343,6 +343,16 @@ test('admin: llista amb filtres, cerca per DNI, CSV (BOM, ; i antiinjecció) i Z
   const byDni = (await adminJar.call('GET', '/api/admin/inscriptions?q=12345678z')).data.inscriptions;
   assert.ok(byDni.some((r) => r.id === id));
   assert.ok((await adminJar.call('GET', '/api/admin/inscriptions?week=w02')).data.inscriptions.some((r) => r.id === id));
+  const me = all.find((r) => r.id === id);
+  assert.equal(me.sexe, 'nena');
+  assert.equal(me.edat, 10);
+  const has = async (q) => (await adminJar.call('GET', '/api/admin/inscriptions?' + q)).data.inscriptions.some((r) => r.id === id);
+  assert.ok(await has('sexe=nena'));
+  assert.ok(!(await has('sexe=nen')));
+  assert.ok(!(await has('sexe=sense')));
+  assert.ok(await has('edat_min=10&edat_max=10'));
+  assert.ok(!(await has('edat_min=11')));
+  assert.ok(!(await has('edat_max=9')));
   assert.ok(!(await adminJar.call('GET', '/api/admin/inscriptions?week=w09')).data.inscriptions.some((r) => r.id === id));
   assert.ok((await adminJar.call('GET', '/api/admin/inscriptions?tipus=' + encodeURIComponent('MATÍ C.VELA'))).data.inscriptions.some((r) => r.id === id));
   assert.ok((await adminJar.call('GET', '/api/admin/inscriptions?docs=incompleta')).data.inscriptions.some((r) => r.id === id));

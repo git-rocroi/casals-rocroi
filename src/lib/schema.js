@@ -49,10 +49,12 @@ const TUTOR_SPEC = [
   ['adreca_provincia', 's', 60],
   ['com_ens_has_conegut', 's', 200],
 ];
+export const SEXES = ['nen', 'nena', 'altre'];
 const participantSpec = (catalog) => [
   ['infant_nom', 's', 100],
   ['infant_cognoms', 's', 150],
   ['data_naixement', 'd'],
+  ['sexe', 'enum', SEXES],
   ['talla_samarreta', 'enum', catalog.shirt_sizes],
   ['dni_nie', 's', 20],
   ['tutor_nif', 's', 20],
@@ -181,7 +183,7 @@ export function emptyForm() {
   return {
     tutor: Object.fromEntries(TUTOR_SPEC.map(([k]) => [k, ''])),
     participant: {
-      infant_nom: '', infant_cognoms: '', data_naixement: '', talla_samarreta: '', dni_nie: '', tutor_nif: '', num_cat_salut: '',
+      infant_nom: '', infant_cognoms: '', data_naixement: '', sexe: '', talla_samarreta: '', dni_nie: '', tutor_nif: '', num_cat_salut: '',
       escola_i_curs: '', te_malaltia: null, malaltia_detall: '', cartilla_vacunacio_dia: null, sap_nedar: null,
       apte_esport: null, ve_amb_grup: null, nom_grup: '',
     },
@@ -269,6 +271,7 @@ export function validateSubmit(form, catalog, consents, today = new Date().toISO
 
   for (const k of ['infant_nom', 'infant_cognoms', 'num_cat_salut', 'escola_i_curs']) need(`participant.${k}`, !!p[k]);
   need('participant.talla_samarreta', !!p.talla_samarreta);
+  need('participant.sexe', !!p.sexe);
   for (const k of ['te_malaltia', 'cartilla_vacunacio_dia', 'sap_nedar', 'apte_esport'])
     need(`participant.${k}`, p[k] !== null, 'Cal respondre Sí o No');
   if (p.te_malaltia === true) need('participant.malaltia_detall', !!p.malaltia_detall, 'Indica la malaltia a informar als monitors');

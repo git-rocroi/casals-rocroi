@@ -321,6 +321,8 @@ function stepParticipant(ctx) {
     h('div', { class: 'row' }, fText(ctx, 'participant.infant_nom', 'Nom de l\'infant / jove', { req: true }), fText(ctx, 'participant.infant_cognoms', 'Cognoms', { req: true })),
     h('div', { class: 'row' },
       fText(ctx, 'participant.data_naixement', 'Data de naixement', { type: 'date', req: true }),
+      fSelect(ctx, 'participant.sexe', 'Sexe', Object.entries(SEXE_LABEL), { req: true })),
+    h('div', { class: 'row' },
       fSelect(ctx, 'participant.talla_samarreta', 'Talla de samarreta', state.catalog.shirt_sizes, { req: true })),
     h('div', { class: 'row' },
       fText(ctx, 'participant.dni_nie', 'DNI / NIE', { hint: `Obligatori a partir de ${state.catalog.min_age_dni_required} anys.`, maxlength: 12 }),
@@ -761,11 +763,50 @@ function resetView(token) {
 }
 
 // ---------------------------------------------------------------- administració: llista
-const adminFilters = { q: '', week: '', tipus: '', pagament: '', docs: '', estat: '', contracte: '' };
+const SEXE_LABEL = { nen: 'Nen', nena: 'Nena', altre: 'Altre / no ho indica' };
+const adminFilters = { q: '', week: '', tipus: '', pagament: '', docs: '', estat: '', contracte: '', sexe: '', edat_min: '', edat_max: '' };
+
+/** Participants per edat i sexe (a partir de les inscripcions ja filtrades). */
+function demographics(rows) {
+  const cols = ['nen', 'nena', 'altre', 'sense'];
+  const by = new Map();
+  for (const r of rows) {
+    const age = r.edat === null || r.edat === undefined ? 'sense' : r.edat;
+    const row = by.get(age) ?? { nen: 0, nena: 0, altre: 0, sense: 0, total: 0 };
+    row[cols.includes(r.sexe) ? r.sexe : 'sense']++;
+    row.total++;
+    by.set(age, row);
+  }
+  const ages = [...by.keys()].sort((a, b) => (a === 'sense') - (b === 'sense') || a - b);
+  const tot = { nen: 0, nena: 0, altre: 0, sense: 0, total: 0 };
+  for (const a of ages) for (const k of Object.keys(tot)) tot[k] += by.get(a)[k];
+  return { ages, by, tot };
+}
+const DEMO_HEAD = ['Edat', 'Nens', 'Nenes', 'Altre / no indica', 'Sense dada', 'Total'];
+function demoCsv(d) {
+  const line = (a, r) => [a === 'sense' ? 'Sense data de naixement' : a, r.nen, r.nena, r.altre, r.sense, r.total].join(';');
+  return '\uFEFF' + [DEMO_HEAD.join(';'), ...d.ages.map((a) => line(a, d.by.get(a))), line('TOTAL', d.tot)].join('\r\n') + '\r\n';
+}
 async function adminListView() {
   const cat = state.catalog;
   const tableBox = h('div', { class: 'tablewrap' });
   const summaryBox = h('div', { class: 'muted small' });
+  const demoBox = h('div', { class: 'card' });
+  function renderDemo(rows) {
+    const d = demographics(rows);
+    const csv = h('button', { class: 'btn secondary', type: 'button', onclick: () => {
+      const a = h('a', { href: URL.createObjectURL(new Blob([demoCsv(d)], { type: 'text/csv;charset=utf-8' })), download: 'participants-per-edat-i-sexe.csv' });
+      document.body.append(a); a.click(); a.remove();
+    } }, 'Descarrega taula (CSV)');
+    demoBox.replaceChildren(
+      h('div', { class: 'spread' }, h('h2', {}, 'Participants per edat i sexe'), csv),
+      h('p', { class: 'muted small' }, "Segons els filtres de dalt (per exemple, filtra per setmana o per 'Enviada'). L'edat és la que té el participant el primer dia de la seva primera setmana de casal."),
+      rows.length ? h('table', { class: 'grid' },
+        h('thead', {}, h('tr', {}, DEMO_HEAD.map((t) => h('th', {}, t)))),
+        h('tbody', {},
+          d.ages.map((a) => h('tr', {}, h('td', {}, a === 'sense' ? 'Sense data' : `${a} anys`), ...['nen', 'nena', 'altre', 'sense', 'total'].map((k) => h('td', { class: 'num' }, String(d.by.get(a)[k]))))),
+          h('tr', {}, h('td', {}, h('strong', {}, 'Total')), ...['nen', 'nena', 'altre', 'sense', 'total'].map((k) => h('td', { class: 'num' }, h('strong', {}, String(d.tot[k]))))))) : h('p', { class: 'muted' }, 'Cap participant amb aquests filtres.'));
+  }
   const exportLink = h('a', { class: 'btn secondary', href: '#' }, 'Exporta CSV (Excel)');
   const qs = () => new URLSearchParams(Object.entries(adminFilters).filter(([, v]) => v)).toString();
   let timer;
@@ -775,6 +816,7 @@ async function adminListView() {
       const { inscriptions } = await api('GET', `/api/admin/inscriptions?${qs()}`);
       const pend = inscriptions.reduce((s, r) => s + Math.max(0, r.pendent_de_pagament), 0);
       const nExp = inscriptions.filter((r) => r.docs_caducats.length).length;
+      renderDemo(inscriptions);
       summaryBox.textContent = `${inscriptions.length} inscripcions · Total pendent de cobrar: ${fmtEur(pend)}` + (nExp ? ` · ⚠ ${nExp} amb documents caducats` : '');
       tableBox.replaceChildren(h('table', { class: 'grid' },
         h('thead', {}, h('tr', {}, ['Participant', 'Tutor/a', 'Contacte', 'Setmanes', 'Casal', 'Total', 'Pagat', 'Pendent', 'Pagament', 'Contractació', 'Docs', 'Samarreta', 'Estat', ''].map((t) => h('th', {}, t)))),
@@ -794,6 +836,7 @@ async function adminListView() {
     } catch (e) { toast(e.message, true); }
   }
   const sel = (key, label, opts) => h('label', { class: 'field' }, label, h('select', { onchange: (e) => { adminFilters[key] = e.target.value; load(); } }, h('option', { value: '' }, 'Tots'), opts.map(([v, l]) => h('option', { value: v, selected: adminFilters[key] === v }, l))));
+  const numFilter = (key, label) => h('label', { class: 'field' }, label, h('input', { type: 'number', min: '0', max: '30', value: adminFilters[key], oninput: (e) => { adminFilters[key] = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } }));
   mount(layout(h('div', {},
     h('div', { class: 'spread' }, h('h1', {}, 'Inscripcions'), exportLink),
     h('div', { class: 'card' }, h('div', { class: 'filters' },
@@ -803,8 +846,10 @@ async function adminListView() {
       sel('pagament', 'Pagament', [['pendent', 'Pendent'], ['pagat', 'Pagat']]),
       sel('docs', 'Documentació', [['completa', 'Completa'], ['incompleta', 'Incompleta'], ['caducats', '⚠ Amb documents caducats']]),
       sel('contracte', 'Contractació', Object.entries(CONTRACT_LABEL).map(([v, [l]]) => [v, l])),
-      sel('estat', 'Estat', [['submitted', 'Enviada'], ['draft', 'Esborrany']])),
-      summaryBox), tableBox), { wide: true }));
+      sel('estat', 'Estat', [['submitted', 'Enviada'], ['draft', 'Esborrany']]),
+      sel('sexe', 'Sexe', [...Object.entries(SEXE_LABEL), ['sense', 'Sense indicar']]),
+      numFilter('edat_min', 'Edat des de'), numFilter('edat_max', 'Edat fins a')),
+      summaryBox), demoBox, tableBox), { wide: true }));
   load();
 }
 

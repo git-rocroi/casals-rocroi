@@ -98,6 +98,9 @@ Per inscripció, l'admin pot forçar una tarifa (camp "Tarifa") o un descompte m
 5. L'admin **confirma l'alta** (cal tot cobrat + documents obligatoris validats + dades fiscals de l'organització): s'emet la **factura** (`F-{any}-NNNN`, PDF) amb les dades de l'emissor congelades, NIF del client (opcional, es desa xifrat) i el desglossament d'IVA (IVA inclòs en els preus; 0 % = exempt, configurable a "Tarifes i configuració"). **Pendent de validar amb la gestoria** la numeració, l'IVA/exempció i el format abans d'usar-la oficialment.
 L'admin pot anul·lar un pressupost (desbloqueja setmanes i tarifa) mentre no hi hagi factura. Passarel·la de targeta: s'hi pot connectar més endavant registrant el pagament automàticament com ara ho fa l'admin (punt d'extensió: `contracts.js` + pagaments).
 
+## Informe per a l'ajuntament (edat i sexe)
+El formulari recull el **sexe** del participant (nen / nena / altre-no ho indica, obligatori en enviar). Al llistat d'inscripcions es pot filtrar per **sexe** i per **edat** (des de / fins a), a més de la resta de filtres (setmana, estat…). Sota els filtres hi ha la taula **Participants per edat i sexe**, que es recalcula amb els filtres i es descarrega en CSV. L'edat és la del primer dia de la primera setmana escollida. El CSV general inclou les columnes `edat` i `sexe`. Les inscripcions anteriors sense sexe apareixen com «Sense dada» fins que s'editin.
+
 ## Correu i recuperació de contrasenya
 
 - Client SMTP propi sense dependències (`src/lib/mailer.js`): 587 amb STARTTLS o 465 amb TLS directe. Configura `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` i `MAIL_FROM` al `.env` (veure `.env.example`). Es neguen les credencials sense xifrar si el servidor no és local.

@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { HttpError, notFound, sniffFile } from './http.js';
 import {
-  DOCS, CONSENT_KEYS, SENSITIVE_PARTICIPANT, emptyForm, sanitizeForm, sanitizeAdmin, sanitizePayments, validateSubmit, isoDate, EXPIRY_MIN, EXPIRY_MAX,
+  DOCS, CONSENT_KEYS, SENSITIVE_PARTICIPANT, emptyForm, sanitizeForm, sanitizeAdmin, sanitizePayments, validateSubmit, isoDate, ageOn, EXPIRY_MIN, EXPIRY_MAX,
 } from './schema.js';
 import { computeEconomy, acceptedQuote, round2 } from './pricing.js';
 import { contractStatus, newContract } from './contracts.js';
@@ -193,6 +193,13 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     };
   }
 
+  // edat de referència: inici de la primera setmana escollida (igual que en validar); si no n'hi ha, el primer dia de la temporada
+  function refDate(rec) {
+    const c = rec.calendar;
+    const chosen = new Set([...c.setmanes_mati, ...c.setmanes_tarda, ...c.dinar_setmanes_completes]);
+    return catalog.weeks.filter((w) => chosen.has(w.id)).map((w) => w.start).sort()[0] ?? catalog.weeks[0]?.start ?? today();
+  }
+
   function summary(rec, dec) {
     const st = docState(rec);
     const eco = economy(rec, dec);
@@ -205,6 +212,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       status: rec.status,
       infant_nom: rec.participant.infant_nom,
       infant_cognoms: rec.participant.infant_cognoms,
+      sexe: rec.participant.sexe ?? '',
+      edat: ageOn(rec.participant.data_naixement, refDate(rec)),
       dni_nie: dec.psens.dni_nie ?? '',
       tutor_nom: rec.tutor.tutor_nom,
       tutor_cognoms: rec.tutor.tutor_cognoms,
@@ -357,6 +366,11 @@ export function createInscriptionService({ store, cry, catalog, config, settings
         if (filters.docs === 'caducats' && !r.docs_caducats.length) return false;
         if (filters.contracte && r.contract_status !== filters.contracte) return false;
         if (filters.estat && r.status !== filters.estat) return false;
+        if (filters.sexe === 'sense' ? r.sexe : filters.sexe && r.sexe !== filters.sexe) return false;
+        const lo = filters.edat_min === undefined || filters.edat_min === '' ? null : Number(filters.edat_min);
+        const hi = filters.edat_max === undefined || filters.edat_max === '' ? null : Number(filters.edat_max);
+        if (lo !== null && Number.isFinite(lo) && (r.edat === null || r.edat < lo)) return false;
+        if (hi !== null && Number.isFinite(hi) && (r.edat === null || r.edat > hi)) return false;
         if (nq) {
           const hay = norm(`${r.infant_nom} ${r.infant_cognoms} ${r.dni_nie} ${r.tutor_nom} ${r.tutor_cognoms} ${r.email}`);
           if (!hay.includes(nq)) return false;
@@ -553,6 +567,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       ['infant_nom', ({ rec }) => rec.participant.infant_nom],
       ['infant_cognoms', ({ rec }) => rec.participant.infant_cognoms],
       ['data_naixement', ({ rec }) => rec.participant.data_naixement],
+      ['edat', ({ s }) => s.edat],
+      ['sexe', ({ rec }) => rec.participant.sexe],
       ['dni_nie', ({ dec }) => dec.psens.dni_nie],
       ['num_cat_salut', ({ dec }) => dec.psens.num_cat_salut],
       ['escola_i_curs', ({ rec }) => rec.participant.escola_i_curs],
