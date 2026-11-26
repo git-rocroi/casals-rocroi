@@ -51,6 +51,57 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     rec.enc = cry.encryptJSON(dec, rec.id);
   };
 
+  // ---------- índex en memòria (resums per filtrar sense desencriptar a cada consulta) ----------
+  // Es desencripta tot el directori només en construir l'índex: en arrencar, en canviar de dia
+  // (caducitats) i després de canviar tarifes o configuració. Cada escriptura actualitza només la seva entrada.
+  const index = new Map(); // id -> { file, summary }
+  const builds = new Set(); // conjunts d'ids tocats mentre hi ha una construcció en curs
+  let indexReady = null; // Promise de la construcció vigent, o null si cal reconstruir
+  let indexDay = null;
+  let indexGen = 0;
+  const touch = (id) => { for (const s of builds) s.add(id); };
+  const setEntry = (file, rec, dec) => {
+    if (!indexReady) return;
+    index.set(rec.id, { file, summary: summary(rec, dec) });
+    touch(rec.id);
+  };
+  const dropEntry = (id) => {
+    index.delete(id);
+    touch(id);
+  };
+  async function buildIndex() {
+    const gen = indexGen;
+    const touched = new Set();
+    builds.add(touched);
+    try {
+      const fresh = new Map();
+      for (const f of await listFiles()) {
+        const r = await loadFile(f);
+        if (r) fresh.set(r.rec.id, { file: f, summary: summary(r.rec, r.dec) });
+      }
+      if (gen !== indexGen) return; // invalidat mentre es construïa: la pròxima consulta torna a construir
+      // les entrades modificades mentre es construïa són més recents que la lectura: es respecten
+      for (const [id, e] of fresh) if (!touched.has(id)) index.set(id, e);
+      for (const id of [...index.keys()]) if (!touched.has(id) && !fresh.has(id)) index.delete(id);
+    } finally {
+      builds.delete(touched);
+    }
+  }
+  function ensureIndex() {
+    const day = today();
+    if (!indexReady || indexDay !== day) {
+      indexDay = day;
+      indexReady = buildIndex();
+      indexReady.catch(() => { indexReady = null; });
+    }
+    return indexReady;
+  }
+  /** Cal cridar-ho després de canviar tarifes o configuració (els imports depenen d'això). */
+  function invalidateIndex() {
+    indexGen++;
+    indexReady = null;
+  }
+
   function assertAccess(rec, actor) {
     if (actor.role === 'admin' || rec.user_id === actor.id) return;
     throw notFound(); // no revelem que existeix
@@ -79,6 +130,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       encryptRec(rec, dec);
       rec.updated_at = new Date().toISOString();
       await store.writeJSON(f, rec);
+      setEntry(f, rec, dec);
       return out;
     });
   }
@@ -268,7 +320,9 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     applyForm(rec, dec, form);
     rec.tutor = form.tutor;
     encryptRec(rec, dec);
-    await store.writeJSON(path.join(dir, `${user.id}${SEP}${id}.json`), rec);
+    const file = path.join(dir, `${user.id}${SEP}${id}.json`);
+    await store.writeJSON(file, rec);
+    setEntry(file, rec, dec);
     return { rec, dec };
   }
 
@@ -343,6 +397,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
         throw new HttpError(409, 'has_payments', 'Aquesta inscripció té pagaments registrats. Contacta amb l\'organització per eliminar-la.');
       await fs.rm(uploadsDir(rec), { recursive: true, force: true });
       await fs.rm(f, { force: true });
+      dropEntry(rec.id);
       return { user_id: rec.user_id };
     });
   }
@@ -357,11 +412,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   }
 
   async function listAll(filters = {}) {
-    const rows = [];
-    for (const f of await listFiles()) {
-      const r = await loadFile(f);
-      if (r) rows.push(summary(r.rec, r.dec));
-    }
+    await ensureIndex();
+    const rows = [...index.values()].map((e) => e.summary);
     const q = String(filters.q ?? '').trim().toLowerCase();
     const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     const nq = norm(q);
@@ -388,6 +440,13 @@ export function createInscriptionService({ store, cry, catalog, config, settings
         return true;
       })
       .sort((a, b) => (a.infant_cognoms + a.infant_nom).localeCompare(b.infant_cognoms + b.infant_nom, 'ca'));
+  }
+
+  /** Temporades existents (ordenades) més l'actual, per al desplegable del filtre. */
+  async function seasons(current) {
+    await ensureIndex();
+    const years = [...index.values()].map((e) => e.summary.temporada).filter(Boolean);
+    return [...new Set([...years, current])].sort();
   }
 
   // ---------- notificacions (correu) ----------
@@ -593,6 +652,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       await store.withLock(f, async () => {
         await fs.rm(f, { force: true });
       });
+      dropEntry(path.basename(f, '.json').split(SEP).pop());
       n++;
     }
     await fs.rm(path.join(store.dirs.uploads, userId), { recursive: true, force: true });
@@ -699,7 +759,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
 
   return {
     internals: { mutate, get, economy, docState, requiredDocs, docsComplete, toForm },
-    create, get, patch, submit, removeInscription, listForUser, listAll, toApi,
+    create, get, patch, submit, removeInscription, listForUser, listAll, seasons, toApi,
+    warmIndex: ensureIndex, invalidateIndex,
     uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry, markNotified, setLang, previousDocs, importPreviousDocs,
     zipForInscription, exportUserData, deleteUserData, csvExport,
   };

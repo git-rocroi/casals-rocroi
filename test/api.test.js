@@ -783,3 +783,25 @@ test('admin: SMTP (contrasenya xifrada) i regla de temporada configurables', asy
   // la mateixa temporada no és un canvi
   assert.equal((await adminJar.call('PUT', '/api/admin/settings', { season: { start_anchor: '06-22', end_anchor: '09-01' } })).status, 200);
 });
+
+test('índex en memòria: alta, edició, esborrat i invalidació es reflecteixen a la llista sense rellegir tot', async () => {
+  const actor = { id: 'idx-user', email: 'idx@test.cat', name: 'Idx', role: 'user' };
+  const admin = { id: 'idx-admin', email: 'idxadmin@test.cat', name: 'Admin', role: 'admin' };
+  const { rec } = await app.insc.create(actor);
+  let rows = await app.insc.listAll({});
+  assert.ok(rows.some((r) => r.id === rec.id), 'l\'alta apareix a la llista');
+
+  await app.insc.patch(rec.id, { participant: { infant_nom: 'Zebedeu' } }, actor, '127.0.0.1');
+  rows = await app.insc.listAll({ q: 'zebedeu' });
+  assert.equal(rows.length, 1, 'la cerca troba el nom editat');
+  assert.equal(rows[0].infant_nom, 'Zebedeu');
+
+  app.insc.invalidateIndex();
+  rows = await app.insc.listAll({ q: 'zebedeu' });
+  assert.equal(rows.length, 1, 'després d\'invalidar, es reconstrueix i la dada es manté');
+
+  await app.insc.removeInscription(rec.id, admin);
+  rows = await app.insc.listAll({ q: 'zebedeu' });
+  assert.equal(rows.length, 0, 'l\'esborrat desapareix de la llista');
+  assert.ok((await app.insc.seasons(2026)).includes(2026), 'l\'any actual sempre apareix al filtre');
+});

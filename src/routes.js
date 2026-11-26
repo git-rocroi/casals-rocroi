@@ -358,7 +358,7 @@ export function buildRoutes(d) {
     // en carregar la llista, s'envien els correus pendents (confirmacions i recordatoris 15 dies abans); com a màxim cada 10 min
     notifier.sweep().catch(() => {});
     // anys de temporada existents (ordenats) + l'any actual, per al desplegable del filtre
-    const seasons = [...new Set([...(await insc.listAll({})).map((r) => r.temporada).filter(Boolean), catalog.year])].sort();
+    const seasons = await insc.seasons(catalog.year);
     ctx.json(200, { inscriptions: await insc.listAll(ctx.query), seasons });
   });
 
@@ -383,6 +383,7 @@ export function buildRoutes(d) {
 
   add('PUT', '/api/admin/tariffs', 'admin', async (ctx) => {
     const t = await tariffs.update(await ctx.body(), ctx.user.id);
+    insc.invalidateIndex(); // els imports depenen de les tarifes
     await act(ctx, 'admin.tariffs_update', { year: t.year });
     ctx.json(200, { tariffs: t });
   });
@@ -405,6 +406,7 @@ export function buildRoutes(d) {
       if (locked.length) throw new HttpError(409, 'season_locked', `No es pot canviar la temporada: hi ha ${locked.length} inscripcions amb pressupost acceptat. Cal anul·lar-los primer.`);
     }
     await settings.update(body, ctx.user.id);
+    insc.invalidateIndex(); // la configuració (temporada, IVA…) afecta els resums
     await act(ctx, 'admin.settings_update', { sections: Object.keys(body ?? {}) });
     ctx.json(200, { settings: settings.view(), missing_fiscal: settings.missingFiscal(), mail_configured: mailer.configured, weeks: catalog.weeks });
   });

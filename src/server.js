@@ -44,6 +44,7 @@ export async function createApp(config, { catalog } = {}) {
   const contracts = createContracts({ store, catalog, insc, settings, today: () => todayISO(config.timezone) });
   const mailer = createMailer(config, () => settings.smtpEffective());
   const resets = createResets({ store, minutes: config.resetMinutes });
+  insc.warmIndex().catch(() => {}); // desencripta una sola vegada en arrencar; després tot va per l'índex
   const notifier = createNotifier({ insc, catalog, settings, mailer, today: () => todayISO(config.timezone) });
   const routes = buildRoutes({ config, catalog, users, sessions, insc, audit, limiter, tariffs, settings, contracts, mailer, resets, notifier });
 
