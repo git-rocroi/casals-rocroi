@@ -910,6 +910,7 @@ async function adminDetailView(id) {
 async function tariffsView() {
   const load = () => Promise.all([api('GET', '/api/admin/tariffs'), api('GET', '/api/admin/settings')]);
   let [{ tariffs: t0 }, { settings: s0, missing_fiscal, mail_configured, weeks }] = await load();
+  if (!s0.season || !s0.smtp) throw new Error('El servidor encara executa una versió antiga del programa. Atura\'l (Ctrl+C) i torna\'l a arrencar amb npm start.');
   const t = structuredClone(t0);
   t.extras ??= [];
   const org = { ...s0.org };
