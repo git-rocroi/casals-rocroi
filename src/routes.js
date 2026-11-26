@@ -356,7 +356,9 @@ export function buildRoutes(d) {
   add('GET', '/api/admin/inscriptions', 'admin', async (ctx) => {
     // en carregar la llista, s'envien els correus pendents (confirmacions i recordatoris 15 dies abans); com a màxim cada 10 min
     notifier.sweep().catch(() => {});
-    ctx.json(200, { inscriptions: await insc.listAll(ctx.query) });
+    // anys de temporada existents (ordenats) + l'any actual, per al desplegable del filtre
+    const seasons = [...new Set([...(await insc.listAll({})).map((r) => r.temporada).filter(Boolean), catalog.year])].sort();
+    ctx.json(200, { inscriptions: await insc.listAll(ctx.query), seasons });
   });
 
   add('GET', '/api/admin/export.csv', 'admin', async (ctx) => {

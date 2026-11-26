@@ -123,3 +123,5 @@ input.inline-date { display: inline-block; width: auto; margin: 0 0 0 .3rem; pad
 .checklist { list-style: none; padding: 0; line-height: 1.9; }
 .econ + .muted.small { margin-top: .3rem; }
 .pricein { width: 5.5rem; }
+
+details > summary { cursor: pointer; padding: .2rem 0; }

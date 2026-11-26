@@ -812,7 +812,7 @@ async function adminListView() {
   const cat = state.catalog;
   const tableBox = h('div', { class: 'tablewrap' });
   const summaryBox = h('div', { class: 'muted small' });
-  const demoBox = h('div', { class: 'card' });
+  const demoBox = h('details', { class: 'card' });
   function renderDemo(rows) {
     const d = demographics(rows);
     const csv = h('button', { class: 'btn secondary', type: 'button', onclick: () => {
@@ -820,7 +820,8 @@ async function adminListView() {
       document.body.append(a); a.click(); a.remove();
     } }, 'Descarrega taula (CSV)');
     demoBox.replaceChildren(
-      h('div', { class: 'spread' }, h('h2', {}, 'Participants per edat i sexe'), csv),
+      h('summary', { class: 'demo-summary' }, h('strong', {}, 'Participants per edat i sexe'), ' (desplega per veure-ho)'),
+      h('div', { class: 'spread' }, csv),
       h('p', { class: 'muted small' }, "Segons els filtres de dalt (per exemple, filtra per setmana o per 'Enviada'). L'edat és la que té el participant el primer dia de la seva primera setmana de casal."),
       rows.length ? h('div', {}, h('h3', {}, 'Per franges d\'edat'), h('table', { class: 'grid' },
         h('thead', {}, h('tr', {}, ['Franja', 'Nens', 'Nenes', 'Altre / no indica', 'Sense dada', 'Total'].map((t) => h('th', {}, t)))),
@@ -838,7 +839,8 @@ async function adminListView() {
   async function load() {
     exportLink.href = `/api/admin/export.csv?${qs()}`;
     try {
-      const { inscriptions } = await api('GET', `/api/admin/inscriptions?${qs()}`);
+      const { inscriptions, seasons } = await api('GET', `/api/admin/inscriptions?${qs()}`);
+      fillSeasons(seasons ?? []);
       const pend = inscriptions.reduce((s, r) => s + Math.max(0, r.pendent_de_pagament), 0);
       const nExp = inscriptions.filter((r) => r.docs_caducats.length).length;
       renderDemo(inscriptions);
@@ -861,6 +863,9 @@ async function adminListView() {
     } catch (e) { toast(e.message, true); }
   }
   const sel = (key, label, opts) => h('label', { class: 'field' }, label, h('select', { onchange: (e) => { adminFilters[key] = e.target.value; load(); } }, h('option', { value: '' }, 'Tots'), opts.map(([v, l]) => h('option', { value: v, selected: adminFilters[key] === v }, l))));
+  const seasonSel = h('select', { onchange: (e) => { adminFilters.temporada = e.target.value; load(); } }, h('option', { value: '' }, 'Totes'));
+  const fillSeasons = (years) => seasonSel.replaceChildren(h('option', { value: '' }, 'Totes'),
+    years.map((y) => h('option', { value: String(y), selected: String(y) === adminFilters.temporada }, String(y))));
   const numFilter = (key, label) => h('label', { class: 'field' }, label, h('input', { type: 'number', min: '0', max: '2100', value: adminFilters[key], oninput: (e) => { adminFilters[key] = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } }));
   mount(layout(h('div', {},
     h('div', { class: 'spread' }, h('h1', {}, 'Inscripcions'), exportLink),
@@ -873,7 +878,7 @@ async function adminListView() {
       sel('contracte', 'Contractació', Object.entries(CONTRACT_LABEL).map(([v, [l]]) => [v, l])),
       sel('estat', 'Estat', [['submitted', 'Enviada'], ['draft', 'Esborrany']]),
       sel('sexe', 'Sexe', [...Object.entries(SEXE_LABEL), ['sense', 'Sense indicar']]),
-      numFilter('edat_min', 'Edat des de'), numFilter('edat_max', 'Edat fins a'), numFilter('temporada', 'Temporada (any)')),
+      numFilter('edat_min', 'Edat des de'), numFilter('edat_max', 'Edat fins a'), h('label', { class: 'field' }, 'Temporada', seasonSel)),
       summaryBox), demoBox, tableBox), { wide: true }));
   load();
 }
