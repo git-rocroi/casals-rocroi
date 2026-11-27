@@ -846,6 +846,7 @@ test('exportació setmanal: fulls per grup amb monitor, amics destacats i recomp
   await app.insc.patch(rec.id, {
     participant: { infant_nom: 'Ferran', infant_cognoms: 'Setmanal', vens_amb_amics: true, amics: [{ nom: 'Lluc', cognoms: 'Ruiz' }] },
     calendar: { tipus_casal: 'MATÍ C.VELA', setmanes_mati: ['w01'] },
+    logistics: { acollida_dies: ['DLL', 'DX'] },
   }, actor, '127.0.0.1');
   await app.insc.patch(rec.id, { admin: { grups: { w01: { mati: 'K02', tarda: '' } } } }, admin, '127.0.0.1');
 
@@ -860,4 +861,11 @@ test('exportació setmanal: fulls per grup amb monitor, amics destacats i recomp
   assert.match(grup, /Lluc Ruiz/, 'els amics apareixen a la columna de grup o amics');
   const row = (await app.insc.listAll({})).find((r) => r.id === rec.id);
   assert.equal(row.grup_o_amics, true, 'la llista marca la fila per ressaltar-la');
+  const general = execFileSync('unzip', ['-p', zf, 'xl/worksheets/sheet1.xml']).toString();
+  assert.match(general, /DLL, DX/, 'el General mostra els dies d\'acollida marcats');
+  const acol = execFileSync('unzip', ['-p', zf, 'xl/worksheets/sheet2.xml']).toString();
+  assert.match(acol, /Ferran/, 'l\'acollida inclou el participant amb dies marcats');
+  const pdf = await app.insc.weeklyExport({ week: 'w01' }, { K02: 'LUCAS' }, 'pdf');
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-', 'la versió PDF és un PDF vàlid');
+  assert.match(pdf.toString('latin1'), /\/Count [1-9]/, 'el PDF té pàgines');
 });

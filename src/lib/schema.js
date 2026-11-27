@@ -69,6 +69,8 @@ const participantSpec = (catalog) => [
   ['nom_grup', 's', 150],
   ['vens_amb_amics', 'b'],
 ];
+/** Dies de la setmana amb servei d'acollida (8h a 9h, gratuït). */
+export const ACOLLIDA_DIES = ['DLL', 'DM', 'DX', 'DJ', 'DV'];
 const LOGISTICS_SPEC = [
   ['servei_acollida', 'b'],
   ['pot_marxar_sol', 'b'],
@@ -200,7 +202,7 @@ export function emptyForm() {
       escola_i_curs: '', te_malaltia: null, malaltia_detall: '', cartilla_vacunacio_dia: null, sap_nedar: null,
       apte_esport: null, ve_amb_grup: null, nom_grup: '', vens_amb_amics: null, amics: [],
     },
-    logistics: { servei_acollida: null, pot_marxar_sol: null, adults_autoritzats: [] },
+    logistics: { servei_acollida: false, acollida_dies: [], pot_marxar_sol: null, adults_autoritzats: [] },
     calendar: sanitizeCalendar({}, {}, { weeks: [], casal_types: [] }),
     es_familia_monoparental: null,
   };
@@ -218,6 +220,11 @@ export function sanitizeForm(body, cur, catalog, { isAdmin, userEmail }) {
   };
   next.logistics.adults_autoritzats =
     b.logistics && 'adults_autoritzats' in b.logistics ? sanitizeAdults(b.logistics.adults_autoritzats) : cur.logistics.adults_autoritzats ?? [];
+  // dies d'acollida: un subconjunt de DLL..DV. Les inscripcions antigues amb "acollida Sí" tenen tots els dies.
+  const diesCur = Array.isArray(cur.logistics?.acollida_dies) ? cur.logistics.acollida_dies : cur.logistics?.servei_acollida === true ? ACOLLIDA_DIES : [];
+  const diesB = b.logistics && Array.isArray(b.logistics.acollida_dies) ? b.logistics.acollida_dies : null;
+  next.logistics.acollida_dies = ACOLLIDA_DIES.filter((d) => (diesB ?? diesCur).includes(d));
+  next.logistics.servei_acollida = next.logistics.acollida_dies.length > 0;
   if (!isAdmin) next.tutor.email = userEmail; // l'email està vinculat al compte
   if (next.participant.te_malaltia === false) next.participant.malaltia_detall = '';
   if (next.participant.ve_amb_grup === false) next.participant.nom_grup = '';
@@ -316,7 +323,6 @@ export function validateSubmit(form, catalog, consents, today = new Date().toISO
   if (p.dni_nie) need('participant.dni_nie', validDniNie(p.dni_nie), 'DNI/NIE no vàlid (revisa la lletra)');
   else if (age !== null && age >= catalog.min_age_dni_required) e['participant.dni_nie'] = `Obligatori a partir de ${catalog.min_age_dni_required} anys`;
 
-  need('logistics.servei_acollida', l.servei_acollida !== null, 'Cal respondre Sí o No');
   need('logistics.pot_marxar_sol', l.pot_marxar_sol !== null, 'Cal respondre Sí o No');
   if (l.pot_marxar_sol === false) {
     if (!l.adults_autoritzats.length) e['logistics.adults_autoritzats'] = 'Indica com a mínim un adult autoritzat';

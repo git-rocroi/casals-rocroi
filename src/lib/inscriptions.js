@@ -8,7 +8,9 @@ import {
 import { computeEconomy, acceptedQuote, round2 } from './pricing.js';
 import { contractStatus, newContract } from './contracts.js';
 import { buildZip } from './zip.js';
+import { ACOLLIDA_DIES } from './schema.js';
 import { buildXlsx } from './xlsx.js';
+import { sheetsToPdf } from './pdf.js';
 import { todayISO } from './calendar.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -675,6 +677,9 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     return b ? b[0] : 'Fora de franja';
   };
   const fullName = (rec) => [rec.participant.infant_nom, rec.participant.infant_cognoms].filter(Boolean).join(' ');
+  /** Dies d'acollida d'una inscripció (les antigues amb "acollida Sí" tenen tots els dies). */
+  const acollidaDies = (rec) => (Array.isArray(rec.logistics?.acollida_dies) ? rec.logistics.acollida_dies : rec.logistics?.servei_acollida === true ? ACOLLIDA_DIES : []);
+  const diesTxt = (dies) => (!dies.length ? 'No' : dies.length === ACOLLIDA_DIES.length ? 'Tots els dies' : dies.join(', '));
   const amicsNoms = (rec) => (rec.participant.amics ?? []).map((a) => [a.nom, a.cognoms].filter(Boolean).join(' ')).filter(Boolean);
   const grupOAmics = (rec) => {
     const parts = [];
@@ -717,7 +722,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     add("L'infant té la cartilla de vacunació al dia?", ({ dec }) => yn(dec.psens.cartilla_vacunacio_dia));
     add("L'infant sap nedar?", ({ dec }) => yn(dec.psens.sap_nedar));
     add("L'infant és apte per a practicar esport?", ({ dec }) => yn(dec.psens.apte_esport));
-    add("Requeriu servei d'acollida? (de 8h a 9h, gratuït)", ({ rec }) => yn(rec.logistics.servei_acollida));
+    add("Dies d'acollida (de 8h a 9h, gratuït)", ({ rec }) => diesTxt(acollidaDies(rec)));
     add("L'infant pot marxar a casa sense cap adult responsable?", ({ rec }) => yn(rec.logistics.pot_marxar_sol));
     add('Adults que el recolliran (nom, DNI i relació, per ordre)', ({ rec }) => adultsText(rec));
 
@@ -818,7 +823,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
    * Llibre setmanal (Excel): General, Acollida, un full per grup (matí i tarda) amb el nom del monitor,
    * Per edats, Menjador i Recompte. Els grups es trien per setmana a la llista; els monitors, a la configuració.
    */
-  async function weeklyExport(filters, monitors = {}) {
+  async function weeklyExport(filters, monitors = {}, format = 'xlsx') {
     const week = filters.week;
     if (!week) throw new HttpError(400, 'week_required', 'Cal seleccionar una setmana per exportar-la');
     const items = await exportItems(filters);
@@ -827,7 +832,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const mati = (it) => it.rec.calendar.setmanes_mati.includes(week);
     const tarda = (it) => it.rec.calendar.setmanes_tarda.includes(week);
     const dinar = (it) => it.rec.calendar.dinar_setmanes_completes.includes(week);
-    const acollida = (it) => it.rec.logistics.servei_acollida === true && mati(it);
+    const acollida = (it) => mati(it) && acollidaDies(it.rec).length > 0;
+    const acollidaTxt = (it) => (acollida(it) ? diesTxt(acollidaDies(it.rec)) : 'No');
     const gMati = (it) => (it.rec.admin?.grups?.[week]?.mati ?? '').trim();
     const gTarda = (it) => (it.rec.admin?.grups?.[week]?.tarda ?? '').trim();
     const casal = (it) => it.rec.calendar.tipus_per_setmana?.[week] || it.rec.calendar.tipus_casal || it.s.tipus.join(' | ');
@@ -850,7 +856,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const gen = [...items].sort((a, b) => (gMati(a) || '~').localeCompare(gMati(b) || '~', 'ca') || byName(a, b));
     const genRows = gen.map((it) => [
       it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, it.rec.participant.data_naixement, it.s.edat, casal(it),
-      gMati(it), gTarda(it), bandOf(it.s.edat), sex(it), yn(acollida(it)), yn(dinar(it)), yn(tarda(it)),
+      gMati(it), gTarda(it), bandOf(it.s.edat), sex(it), acollidaTxt(it), yn(dinar(it)), yn(tarda(it)),
       yn(it.dec.psens.sap_nedar), yn(it.rec.logistics.pot_marxar_sol), adultsText(it.rec), grupOAmics(it.rec), obs(it), ...tutorCols(it),
     ]);
     sheets.push(sheetOf('GENERAL', `Setmana: ${wl} · Tots els participants (${items.length})`,
@@ -864,7 +870,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     sheets.push(sheetOf('ACOLLIDA', `Acollida · ${wl}`,
       ['Nom', 'Cognoms', 'Data naixement', 'Grup matí', ...DAYS, 'Responsable / recollida', 'Observacions', 'Nom tutor', 'Telèfon 1', 'Telèfon 2'],
       acol.map((it) => [it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, it.rec.participant.data_naixement, gMati(it),
-        ...DAYS.map(() => 'Sí'), adultsText(it.rec), obs(it), it.rec.tutor.tutor_nom, it.rec.tutor.telefon_1, it.rec.tutor.telefon_2]),
+        ...DAYS.map((d) => (acollidaDies(it.rec).includes(d) ? 'Sí' : '')), adultsText(it.rec), obs(it), it.rec.tutor.tutor_nom, it.rec.tutor.telefon_1, it.rec.tutor.telefon_2]),
       acol.map((it, i) => (hl(it) ? i : -1)).filter((i) => i >= 0), [14, 20, 13, 11, 6, 6, 6, 6, 6, 40, 30, 16, 16, 16]));
 
     // Un full per grup (matí o tarda)
@@ -876,7 +882,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
         ['Nom', 'Cognoms', 'Data naixement', 'Edat', 'Casal origen', 'Acollida', ...DAYS, 'Menjador', 'Tarda', 'Sap nedar?', 'Pot sortir sol?',
           'Responsable / recollida', 'Vens amb grup o amics', 'Observacions', 'Telèfon 1', 'Telèfon 2'],
         members.map((it) => [it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, it.rec.participant.data_naixement, it.s.edat,
-          casal(it), yn(acollida(it)), ...DAYS.map(() => ((gMati(it) === code && mati(it)) || (gTarda(it) === code && tarda(it)) ? 'Sí' : '')),
+          casal(it), acollidaTxt(it), ...DAYS.map(() => ((gMati(it) === code && mati(it)) || (gTarda(it) === code && tarda(it)) ? 'Sí' : '')),
           yn(dinar(it)), yn(tarda(it)), yn(it.dec.psens.sap_nedar), yn(it.rec.logistics.pot_marxar_sol), adultsText(it.rec), grupOAmics(it.rec),
           obs(it), it.rec.tutor.telefon_1, it.rec.tutor.telefon_2]),
         members.map((it, i) => (hl(it) ? i : -1)).filter((i) => i >= 0), [14, 20, 13, 7, 14, 10, 6, 6, 6, 6, 6, 10, 9, 40, 40, 30, 16, 16]));
@@ -928,7 +934,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     rec.push(['Sense grup de matí', count((it) => mati(it) && !gMati(it))]);
     sheets.push(sheetOf('RECOMPTE', `Recompte setmanal · ${wl}`, ['Concepte', 'Valor'], rec, [], [44, 14]));
 
-    return buildXlsx(sheets);
+    return format === 'pdf' ? sheetsToPdf(sheets, { title: `Setmana ${wl} · Casal d'estiu RocRoi` }) : buildXlsx(sheets);
   }
 
   return {

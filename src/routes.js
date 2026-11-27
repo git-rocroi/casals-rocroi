@@ -372,6 +372,15 @@ export function buildRoutes(d) {
     });
   });
 
+  add('GET', '/api/admin/export-setmana.pdf', 'admin', async (ctx) => {
+    const week = String(ctx.query.week ?? '');
+    const buf = await insc.weeklyExport(ctx.query, parseMonitors(settings.current().org.grups_monitors), 'pdf');
+    ctx.send(200, buf, {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="setmana-${week.replace(/[^\w-]/g, '') || 'llistat'}-${new Date().toISOString().slice(0, 10)}.pdf"`,
+    });
+  });
+
   add('GET', '/api/admin/export.csv', 'admin', async (ctx) => {
     const csv = await insc.csvExport(ctx.query);
     await act(ctx, 'admin.export', { filters: Object.keys(ctx.query) });

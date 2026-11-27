@@ -221,7 +221,16 @@ Mostra una taula amb els participants per **tram d'edat** (3-5, 6-9, 10-12, 13-1
 
 Només s'exporten les inscripcions que es veuen amb els filtres actius.
 
-### 8.2 ZIP d'una inscripció
+### 8.2 Llibre setmanal (Excel o PDF)
+
+Filtreu per una **setmana** i apareixen els botons **Exporta la setmana (Excel)** i **Exporta la setmana (PDF)**.
+
+- **Excel:** el llibre amb les pestanyes General, Acollida, un full per cada grup (amb el nom del monitor), Per edats, Menjador i Recompte. Les files de famílies amb grup o amics surten en groc.
+- **PDF:** el mateix contingut en horitzontal, per imprimir i repartir als monitors. Cada full comença en una pàgina nova i les files amb grup o amics surten ressaltades.
+
+Per omplir els fulls de grup, cal haver assignat els codis de grup a cada inscripció per setmana i haver configurat els monitors a **Tarifes i configuració** (apartat 9.4).
+
+### 8.3 ZIP d'una inscripció
 
 Des de la fitxa, premeu **Descarrega ZIP**. Rep un fitxer comprimit amb les dades de la inscripció i tots els documents pujats. Serveix per guardar-ne una còpia o per enviar-la a qui calgui.
 

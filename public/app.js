@@ -166,6 +166,34 @@ function fSelect(ctx, path, label, options, { req = false, hint, rerender = fals
     options.map((o) => h('option', { value: Array.isArray(o) ? o[0] : o, selected: (Array.isArray(o) ? o[0] : o) === cur }, Array.isArray(o) ? o[1] : o)));
   return fieldWrap(ctx, path, label, req, sel, hint);
 }
+/** Dies de la setmana amb acollida: es poden marcar un a un o tots de cop. */
+const DIES_ACOLLIDA = [['DLL', 'Dilluns'], ['DM', 'Dimarts'], ['DX', 'Dimecres'], ['DJ', 'Dijous'], ['DV', 'Divendres']];
+function fAcollida(ctx) {
+  const l = ctx.rec.logistics;
+  if (!Array.isArray(l.acollida_dies)) l.acollida_dies = l.servei_acollida === true ? DIES_ACOLLIDA.map(([c]) => c) : [];
+  const dies = l.acollida_dies;
+  const tots = dies.length === DIES_ACOLLIDA.length;
+  const setDies = (codes) => {
+    l.acollida_dies = DIES_ACOLLIDA.map(([c]) => c).filter((c) => codes.includes(c));
+    ctx.changed();
+    ctx.rerender();
+  };
+  return h('fieldset', { class: 'fieldset' },
+    h('legend', {}, t('Servei d\'acollida?')),
+    h('p', { class: 'hint' }, t('Opció d\'acollida de 8h a 9h totalment gratuïta.')),
+    h('p', { class: 'hint' }, t('Marqueu els dies en què voleu l\'acollida (o tots).')),
+    h('div', { class: 'row tight' },
+      h('button', { class: 'secondary small', type: 'button', onclick: () => setDies(tots ? [] : DIES_ACOLLIDA.map(([c]) => c)) },
+        tots ? t('Desmarca tots') : t('Tots els dies'))),
+    h('div', { class: 'row tight' }, DIES_ACOLLIDA.map(([code, label]) => h('label', {},
+      h('input', { type: 'checkbox', checked: dies.includes(code), onchange: (e) => {
+        const set = new Set(dies);
+        if (e.target.checked) set.add(code); else set.delete(code);
+        setDies([...set]);
+      } }),
+      ' ' + t(label)))));
+}
+
 function fYesNo(ctx, path, label, { req = true, hint, onchange } = {}) {
   const cur = getPath(ctx.rec, path);
   const err = ctx.errors[path];
@@ -395,7 +423,7 @@ function stepLogistics(ctx) {
       err ? h('div', { class: 'errmsg' }, err) : null);
   };
   return h('div', {},
-    fYesNo(ctx, 'logistics.servei_acollida', t('Servei d\'acollida?'), { hint: t('Opció d\'acollida de 8h a 9h totalment gratuïta.') }),
+    fAcollida(ctx),
     fYesNo(ctx, 'logistics.pot_marxar_sol', t('L\'infant pot marxar a casa sense cap adult responsable?')),
     l.pot_marxar_sol === false ? adultsEditor() : null);
 }
@@ -856,7 +884,7 @@ async function adminListView() {
       const a = h('a', { href: URL.createObjectURL(new Blob([demoCsv(d)], { type: 'text/csv;charset=utf-8' })), download: 'participants-per-edat-i-sexe.csv' });
       document.body.append(a); a.click(); a.remove();
     } }, 'Descarrega taula (CSV)');
-    demoBox.replaceChildren(
+    demoBox.replaceChildren(...[
       h('summary', { class: 'demo-summary' }, h('strong', {}, 'Participants per edat i sexe'), ' (desplega per veure-ho)'),
       h('div', { class: 'spread' }, csv),
       h('p', { class: 'muted small' }, "Segons els filtres de dalt (per exemple, filtra per setmana o per 'Enviada'). L'edat és la que té el participant el primer dia de la seva primera setmana de casal."),
@@ -868,10 +896,11 @@ async function adminListView() {
         h('thead', {}, h('tr', {}, DEMO_HEAD.map((t) => h('th', {}, t)))),
         h('tbody', {},
           d.ages.map((a) => h('tr', {}, h('td', {}, a === 'sense' ? 'Sense data' : `${a} anys`), ...['nen', 'nena', 'altre', 'sense', 'total'].map((k) => h('td', { class: 'num' }, String(d.by.get(a)[k]))))),
-          h('tr', {}, h('td', {}, h('strong', {}, 'Total')), ...['nen', 'nena', 'altre', 'sense', 'total'].map((k) => h('td', { class: 'num' }, h('strong', {}, String(d.tot[k]))))))) : h('p', { class: 'muted' }, 'Cap participant amb aquests filtres.'));
+          h('tr', {}, h('td', {}, h('strong', {}, 'Total')), ...['nen', 'nena', 'altre', 'sense', 'total'].map((k) => h('td', { class: 'num' }, h('strong', {}, String(d.tot[k]))))))) : h('p', { class: 'muted' }, 'Cap participant amb aquests filtres.')].filter(Boolean));
   }
   const exportLink = h('a', { class: 'btn secondary', href: '#' }, 'Exporta CSV (Excel)');
   const weekLink = h('a', { class: 'btn accent', href: '#', hidden: true }, 'Exporta la setmana (Excel)');
+  const weekPdfLink = h('a', { class: 'btn accent', href: '#', hidden: true }, 'Exporta la setmana (PDF)');
   const codisList = h('datalist', { id: 'codis-grups' });
   let monitorCodes = [];
   api('GET', '/api/admin/settings').then(({ settings }) => {
@@ -899,7 +928,9 @@ async function adminListView() {
   async function load() {
     exportLink.href = `/api/admin/export.csv?${qs()}`;
     weekLink.hidden = !adminFilters.week;
+    weekPdfLink.hidden = !adminFilters.week;
     weekLink.href = `/api/admin/export-setmana.xlsx?${qs()}`;
+    weekPdfLink.href = `/api/admin/export-setmana.pdf?${qs()}`;
     try {
       const { inscriptions, seasons } = await api('GET', `/api/admin/inscriptions?${qs()}`);
       fillSeasons(seasons ?? []);
@@ -936,7 +967,7 @@ async function adminListView() {
     years.map((y) => h('option', { value: String(y), selected: String(y) === adminFilters.temporada }, String(y))));
   const numFilter = (key, label) => h('label', { class: 'field' }, label, h('input', { type: 'number', min: '0', max: '2100', value: adminFilters[key], oninput: (e) => { adminFilters[key] = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } }));
   mount(layout(h('div', {},
-    h('div', { class: 'spread' }, h('h1', {}, 'Inscripcions'), h('div', { class: 'row tight' }, weekLink, exportLink)),
+    h('div', { class: 'spread' }, h('h1', {}, 'Inscripcions'), h('div', { class: 'row tight' }, weekLink, weekPdfLink, exportLink)),
     h('div', { class: 'card' }, h('div', { class: 'filters' },
       h('label', { class: 'field' }, 'Cerca (nom, DNI, correu)', h('input', { type: 'text', value: adminFilters.q, oninput: (e) => { adminFilters.q = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } })),
       sel('week', 'Setmana', cat.weeks.map((w) => [w.id, w.label])),
