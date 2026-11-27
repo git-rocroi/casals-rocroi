@@ -67,6 +67,7 @@ const participantSpec = (catalog) => [
   ['apte_esport', 'b'],
   ['ve_amb_grup', 'b'],
   ['nom_grup', 's', 150],
+  ['vens_amb_amics', 'b'],
 ];
 const LOGISTICS_SPEC = [
   ['servei_acollida', 'b'],
@@ -127,6 +128,18 @@ function sanitizeAdults(v) {
   return rows.map((r, i) => ({ ordre: i + 1, ...r }));
 }
 
+/** Llista d'amics que vénen al casal (sense límit fix; cada fila és un nom i cognoms). */
+export function sanitizeAmics(v) {
+  if (!Array.isArray(v)) return [];
+  const rows = [];
+  for (const a of v.slice(0, 30)) {
+    if (!a || typeof a !== 'object') continue;
+    const row = { nom: str(a.nom, 150), cognoms: str(a.cognoms, 150) };
+    if (row.nom || row.cognoms) rows.push(row);
+  }
+  return rows;
+}
+
 function sanitizeCalendar(input, base, catalog) {
   const out = {
     tipus_casal: '',
@@ -185,7 +198,7 @@ export function emptyForm() {
     participant: {
       infant_nom: '', infant_cognoms: '', data_naixement: '', sexe: '', talla_samarreta: '', dni_nie: '', tutor_nif: '', num_cat_salut: '',
       escola_i_curs: '', te_malaltia: null, malaltia_detall: '', cartilla_vacunacio_dia: null, sap_nedar: null,
-      apte_esport: null, ve_amb_grup: null, nom_grup: '',
+      apte_esport: null, ve_amb_grup: null, nom_grup: '', vens_amb_amics: null, amics: [],
     },
     logistics: { servei_acollida: null, pot_marxar_sol: null, adults_autoritzats: [] },
     calendar: sanitizeCalendar({}, {}, { weeks: [], casal_types: [] }),
@@ -208,6 +221,10 @@ export function sanitizeForm(body, cur, catalog, { isAdmin, userEmail }) {
   if (!isAdmin) next.tutor.email = userEmail; // l'email està vinculat al compte
   if (next.participant.te_malaltia === false) next.participant.malaltia_detall = '';
   if (next.participant.ve_amb_grup === false) next.participant.nom_grup = '';
+  next.participant.amics =
+    next.participant.vens_amb_amics === true
+      ? b.participant && 'amics' in b.participant ? sanitizeAmics(b.participant.amics) : cur.participant.amics ?? []
+      : [];
   return next;
 }
 
@@ -216,6 +233,17 @@ export function sanitizeAdmin(input, base, catalog) {
   if (!input || typeof input !== 'object') return out;
   if ('control_samarretes_entregades' in input) out.control_samarretes_entregades = bool(input.control_samarretes_entregades) === true;
   if ('talla_verificada' in input) out.talla_verificada = str(input.talla_verificada, 10);
+  if ('grups' in input && input.grups && typeof input.grups === 'object') {
+    // grup de matí i de tarda per setmana (codis lliures, p. ex. K02 o T01); només setmanes existents
+    const grups = { ...(base.grups ?? {}) };
+    for (const w of catalog?.weeks ?? []) {
+      if (!(w.id in input.grups)) continue;
+      const v = input.grups[w.id] ?? {};
+      const mati = str(v.mati, 20), tarda = str(v.tarda, 20);
+      if (mati || tarda) grups[w.id] = { mati, tarda }; else delete grups[w.id];
+    }
+    out.grups = grups;
+  }
   if ('notes' in input) out.notes = str(input.notes, 4000);
   if ('tier_override' in input) out.tier_override = catalog?.tariffs?.tiers?.some((t) => t.id === input.tier_override) ? input.tier_override : '';
   if ('dte_override' in input) {
@@ -276,6 +304,7 @@ export function validateSubmit(form, catalog, consents, today = new Date().toISO
     need(`participant.${k}`, p[k] !== null, 'Cal respondre Sí o No');
   if (p.te_malaltia === true) need('participant.malaltia_detall', !!p.malaltia_detall, 'Indica la malaltia a informar als monitors');
   if (p.ve_amb_grup === true) need('participant.nom_grup', !!p.nom_grup, "Indica el nom del grup");
+  if (p.vens_amb_amics === true) need('participant.amics', (p.amics ?? []).some((a) => a.nom), 'Afegeix almenys un amic (nom i cognoms)');
 
   // referència per calcular l'edat: inici de la primera setmana escollida (o avui)
   const chosen = [...c.setmanes_mati, ...c.setmanes_tarda, ...c.dinar_setmanes_completes];

@@ -363,10 +363,12 @@ test('admin: llista amb filtres, cerca per DNI, CSV (BOM, ; i antiinjecció) i Z
   const csv = await adminJar.call('GET', `/api/admin/export.csv?q=12345678Z`);
   assert.equal(csv.status, 200);
   const text = csv.data.toString('utf8');
-  assert.ok(text.startsWith('﻿id;estat;'));
+  assert.ok(text.startsWith('﻿Nom;Cognoms;Data de naixement;'), 'les primeres columnes són les dades de l\'infant en l\'ordre de l\'organització');
+  assert.match(text.split('\r\n')[0], /Vens amb amics\? Quins\?;Vens amb un grup organitzat\? Quin\?/);
+  assert.match(text.split('\r\n')[0], /Documents caducats;Caducitat document identitat;Caducitat carnet Cat Salut/);
   assert.ok(text.includes("'=HYPERLINK"), 'les fórmules han d\'estar neutralitzades');
   assert.ok(!/(^|;)=HYPERLINK/m.test(text));
-  assert.ok(text.includes('pagament_11_import'));
+  assert.ok(text.includes('11º Pagament'));
   assert.ok(text.includes('369')); // valor total sense coma decimal
 
   const zip = await adminJar.call('GET', `/api/admin/inscriptions/${id}/zip`);
@@ -415,7 +417,7 @@ test('caducitat: obligatòria en pujar, alerta si caducat, bloqueja la validaci�
   assert.deepEqual(row.docs_caducats, ['identitat_infant']);
   assert.ok(!(await adminJar.call('GET', '/api/admin/inscriptions?docs=caducats')).data.inscriptions.some((r) => r.docs_caducats.length === 0));
   const csv = (await adminJar.call('GET', '/api/admin/export.csv?docs=caducats')).data.toString('utf8');
-  assert.match(csv.split('\r\n')[0], /caducitat_identitat;caducitat_cat_salut;docs_caducats/);
+  assert.match(csv.split('\r\n')[0], /Documents caducats;Caducitat document identitat;Caducitat carnet Cat Salut/);
   assert.ok(csv.includes('2020-01-01'));
 
   // no es pot validar un document caducat
@@ -804,4 +806,58 @@ test('índex en memòria: alta, edició, esborrat i invalidació es reflecteixen
   rows = await app.insc.listAll({ q: 'zebedeu' });
   assert.equal(rows.length, 0, 'l\'esborrat desapareix de la llista');
   assert.ok((await app.insc.seasons(2026)).includes(2026), 'l\'any actual sempre apareix al filtre');
+});
+
+test('amics, grup per setmana i llibre setmanal (xlsx): dades a la llista, al CSV i als fulls', async () => {
+  const actor = { id: 'amics-user', email: 'amics@test.cat', name: 'Amics', role: 'user' };
+  const admin = { id: 'amics-admin', email: 'amicsadmin@test.cat', name: 'Admin', role: 'admin' };
+  const week = app.catalog.weeks[0].id;
+  const { rec } = await app.insc.create(actor);
+  await app.insc.patch(rec.id, {
+    participant: { infant_nom: 'Amic', infant_cognoms: 'Prova', vens_amb_amics: true, amics: [{ nom: 'Bernat', cognoms: 'Test' }, { nom: '', cognoms: '' }] },
+    calendar: { setmanes_mati: [week] },
+  }, actor, '127.0.0.1');
+  await app.insc.patch(rec.id, { admin: { grups: { [week]: { mati: 'K02', tarda: '' } } } }, admin, '127.0.0.1');
+
+  const row = (await app.insc.listAll({ week })).find((r) => r.id === rec.id);
+  assert.ok(row, 'la inscripció és a la setmana');
+  assert.equal(row.grup_o_amics, true, 'marcada per ressaltar a la llista');
+  assert.equal(row.amics, 1, 'la fila buida no compta com a amic');
+  assert.equal(row.grups[week].mati, 'K02');
+
+  const csv = await app.insc.csvExport({ week });
+  assert.match(csv, /Sí: Bernat Test/);
+
+  const xl = await app.insc.weeklyExport({ week }, { K02: 'LUCAS' });
+  assert.equal(xl.subarray(0, 2).toString(), 'PK', 'és un fitxer ZIP (xlsx)');
+  const txt = xl.toString('utf8');
+  for (const s of ['xl/worksheets/sheet1.xml', 'GENERAL', 'K02', 'LUCAS', 'Bernat Test', 'MENJADOR', 'RECOMPTE']) assert.ok(txt.includes(s), `falta ${s}`);
+
+  assert.ok(!/<t[^>]*>(true|false)<\/t>/.test(txt), 'cap cel·la no pot mostrar un booleà en brut');
+  await assert.rejects(app.insc.weeklyExport({}, {}), (e) => e.status === 400);
+  const { parseMonitors } = await import('../src/lib/settings.js');
+  assert.deepEqual(parseMonitors('K02=LUCAS\nT01: HECTOR\n\nlínia sense format'), { K02: 'LUCAS', T01: 'HECTOR' });
+});
+
+test('exportació setmanal: fulls per grup amb monitor, amics destacats i recompte', async () => {
+  const actor = { id: 'wk-user', email: 'wk@test.cat', name: 'Wk', role: 'user' };
+  const admin = { id: 'wk-admin', email: 'wkadmin@test.cat', name: 'Admin', role: 'admin' };
+  const { rec } = await app.insc.create(actor);
+  await app.insc.patch(rec.id, {
+    participant: { infant_nom: 'Ferran', infant_cognoms: 'Setmanal', vens_amb_amics: true, amics: [{ nom: 'Lluc', cognoms: 'Ruiz' }] },
+    calendar: { tipus_casal: 'MATÍ C.VELA', setmanes_mati: ['w01'] },
+  }, actor, '127.0.0.1');
+  await app.insc.patch(rec.id, { admin: { grups: { w01: { mati: 'K02', tarda: '' } } } }, admin, '127.0.0.1');
+
+  const buf = await app.insc.weeklyExport({ week: 'w01' }, { K02: 'LUCAS' });
+  const zf = path.join(tmp, 'setmana-test.xlsx');
+  await fs.writeFile(zf, buf);
+  const wb = execFileSync('unzip', ['-p', zf, 'xl/workbook.xml']).toString();
+  for (const name of ['GENERAL', 'ACOLLIDA', 'K02', 'PER EDATS', 'MENJADOR', 'RECOMPTE']) assert.match(wb, new RegExp(`name="${name}"`), `full ${name}`);
+  const grup = execFileSync('unzip', ['-p', zf, 'xl/worksheets/sheet3.xml']).toString();
+  assert.match(grup, /Monitor: LUCAS/, 'el full del grup mostra el monitor');
+  assert.match(grup, /Ferran/, 'el participant apareix al full del grup');
+  assert.match(grup, /Lluc Ruiz/, 'els amics apareixen a la columna de grup o amics');
+  const row = (await app.insc.listAll({})).find((r) => r.id === rec.id);
+  assert.equal(row.grup_o_amics, true, 'la llista marca la fila per ressaltar-la');
 });

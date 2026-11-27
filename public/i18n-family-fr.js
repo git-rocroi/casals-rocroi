@@ -293,5 +293,10 @@ export const FR = {
     "Cal pujar tots els documents obligatoris i que estiguin vigents (sense caducar).": "Il faut envoyer tous les documents obligatoires, en cours de validité (non expirés).",
     "Selecciona setmanes de casal": "Sélectionnez des semaines de colonie",
     "Error de xarxa": "Erreur réseau",
-    "Només l'administració pot fer aquesta acció": "Seule l'administration peut effectuer cette action",
+    "Només l'administració pot fer aquesta acció": "Seule l'administration peut effectuer cette action",    "Ve amb amics?": "Vient avec des amis ?",
+    "Amics que vénen al casal": "Amis qui viennent au camp",
+    "+ Afegir amic": "+ Ajouter un ami",
+    "Amic": "Ami",
+    "Afegeix almenys un amic (nom i cognoms)": "Ajoutez au moins un ami (prénom et nom)",
+
 };

@@ -4,6 +4,7 @@ import { hashPassword, verifyPassword, randomToken } from './lib/crypto.js';
 import { normEmail } from './lib/accounts.js';
 import { DOCS } from './lib/schema.js';
 import { isUuid } from './lib/inscriptions.js';
+import { parseMonitors } from './lib/settings.js';
 
 export const SESSION_COOKIE = 'sid';
 
@@ -360,6 +361,15 @@ export function buildRoutes(d) {
     // anys de temporada existents (ordenats) + l'any actual, per al desplegable del filtre
     const seasons = await insc.seasons(catalog.year);
     ctx.json(200, { inscriptions: await insc.listAll(ctx.query), seasons });
+  });
+
+  add('GET', '/api/admin/export-setmana.xlsx', 'admin', async (ctx) => {
+    const week = String(ctx.query.week ?? '');
+    const buf = await insc.weeklyExport(ctx.query, parseMonitors(settings.current().org.grups_monitors));
+    ctx.send(200, buf, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="setmana-${week.replace(/[^\w-]/g, '') || 'llistat'}-${new Date().toISOString().slice(0, 10)}.xlsx"`,
+    });
   });
 
   add('GET', '/api/admin/export.csv', 'admin', async (ctx) => {

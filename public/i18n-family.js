@@ -296,5 +296,10 @@ export const FAMILY = {
     "Selecciona setmanes de casal": "Selecciona semanas de campamento",
     "Error de xarxa": "Error de red",
     "Només l'administració pot fer aquesta acció": "Solo la administración puede hacer esta acción",
+    "Ve amb amics?": "¿Viene con amigos?",
+    "Amics que vénen al casal": "Amigos que vienen al campamento",
+    "+ Afegir amic": "+ Añadir amigo",
+    "Amic": "Amigo",
+    "Afegeix almenys un amic (nom i cognoms)": "Añade al menos un amigo (nombre y apellidos)",
   },
 };

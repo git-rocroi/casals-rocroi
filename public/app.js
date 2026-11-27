@@ -49,6 +49,17 @@ const setPath = (o, p, v) => {
 };
 const chip = (text, cls) => h('span', { class: `chip ${cls}` }, text);
 
+/** Converteix "K02=LUCAS" (una per línia) en { K02: 'LUCAS' }; accepta també "K02: LUCAS". */
+function parseMonitorsFront(text) {
+  const out = {};
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const m = line.match(/^\s*([^=:]+?)\s*[=:]\s*(.+?)\s*$/);
+    if (m) out[m[1]] = m[2];
+  }
+  return out;
+}
+
+
 let toastTimer;
 function toast(msg, bad = false) {
   const t = document.getElementById('toast');
@@ -341,12 +352,31 @@ function stepParticipant(ctx) {
       fYesNo(ctx, 'participant.cartilla_vacunacio_dia', t('Té la cartilla de vacunació al dia?')),
       fYesNo(ctx, 'participant.sap_nedar', t('Sap nedar?')),
       fYesNo(ctx, 'participant.apte_esport', t('És apte per fer esport?'))),
+    fYesNo(ctx, 'participant.vens_amb_amics', t('Ve amb amics?'), { req: false }),
+    p.vens_amb_amics === true ? amicsEditor(ctx) : null,
     fYesNo(ctx, 'participant.ve_amb_grup', t('Ve amb un grup?'), { req: false }),
     p.ve_amb_grup === true ? [
       fText(ctx, 'participant.nom_grup', t('Nom del grup'), { req: true }),
       h('div', { class: 'note info' }, t('Es farà tot el possible per agrupar els infants que vinguin amb grup però no es pot garantitzar al 100% degut a la situació actual.')),
     ] : null);
 }
+
+function amicsEditor(ctx) {
+  const p = ctx.rec.participant;
+  if (!Array.isArray(p.amics) || !p.amics.length) p.amics = [{ nom: '', cognoms: '' }];
+  const rows = p.amics;
+  const err = ctx.errors['participant.amics'];
+  const cell = (i, key, ph) => h('input', { type: 'text', placeholder: ph, value: rows[i][key] ?? '', maxlength: 150, oninput: (e) => { rows[i][key] = e.target.value; ctx.changed(); } });
+  return h('div', { class: 'fieldset' + (err ? ' err' : '') },
+    h('h3', {}, t('Amics que vénen al casal')),
+    rows.map((_, i) => h('div', { class: 'row' },
+      h('div', {}, h('div', { class: 'small muted' }, `${t('Amic')} ${i + 1}`), cell(i, 'nom', t('Nom'))),
+      h('div', {}, h('div', { class: 'small muted' }, t('Cognoms')), cell(i, 'cognoms', t('Cognoms'))),
+      rows.length > 1 ? h('div', { class: 'row tight' }, h('button', { class: 'secondary small', type: 'button', onclick: () => { rows.splice(i, 1); ctx.changed(); ctx.rerender(); } }, t('Treu'))) : null)),
+    h('button', { class: 'secondary small', type: 'button', onclick: () => { rows.push({ nom: '', cognoms: '' }); ctx.rerender(); } }, t('+ Afegir amic')),
+    err ? h('div', { class: 'errmsg' }, err) : null);
+}
+
 
 function stepLogistics(ctx) {
   const l = ctx.rec.logistics;
@@ -841,10 +871,35 @@ async function adminListView() {
           h('tr', {}, h('td', {}, h('strong', {}, 'Total')), ...['nen', 'nena', 'altre', 'sense', 'total'].map((k) => h('td', { class: 'num' }, h('strong', {}, String(d.tot[k]))))))) : h('p', { class: 'muted' }, 'Cap participant amb aquests filtres.'));
   }
   const exportLink = h('a', { class: 'btn secondary', href: '#' }, 'Exporta CSV (Excel)');
+  const weekLink = h('a', { class: 'btn accent', href: '#', hidden: true }, 'Exporta la setmana (Excel)');
+  const codisList = h('datalist', { id: 'codis-grups' });
+  let monitorCodes = [];
+  api('GET', '/api/admin/settings').then(({ settings }) => {
+    monitorCodes = Object.keys(parseMonitorsFront(settings?.org?.grups_monitors));
+    codisList.replaceChildren(...monitorCodes.map((c) => h('option', { value: c })));
+  }).catch(() => {});
+  /** Grup de matí o de tarda d'aquesta inscripció per a la setmana filtrada (es desa en canviar-lo). */
+  const gcell = (r, key) => {
+    const wk = adminFilters.week;
+    return h('td', {}, h('input', {
+      type: 'text', list: 'codis-grups', maxlength: 20, size: 6, value: r.grups?.[wk]?.[key] ?? '', placeholder: '—',
+      onchange: async (e) => {
+        const cur = r.grups?.[wk] ?? { mati: '', tarda: '' };
+        const next = { ...cur, [key]: e.target.value.trim() };
+        try {
+          await api('PATCH', `/api/inscriptions/${r.id}`, { admin: { grups: { [wk]: next } } });
+          r.grups = { ...(r.grups ?? {}), [wk]: next };
+          toast('Desat ✓');
+        } catch (err) { toast(err.message, true); }
+      },
+    }));
+  };
   const qs = () => new URLSearchParams(Object.entries(adminFilters).filter(([, v]) => v)).toString();
   let timer;
   async function load() {
     exportLink.href = `/api/admin/export.csv?${qs()}`;
+    weekLink.hidden = !adminFilters.week;
+    weekLink.href = `/api/admin/export-setmana.xlsx?${qs()}`;
     try {
       const { inscriptions, seasons } = await api('GET', `/api/admin/inscriptions?${qs()}`);
       fillSeasons(seasons ?? []);
@@ -852,10 +907,15 @@ async function adminListView() {
       const nExp = inscriptions.filter((r) => r.docs_caducats.length).length;
       renderDemo(inscriptions);
       summaryBox.textContent = `${inscriptions.length} inscripcions · Total pendent de cobrar: ${fmtEur(pend)}` + (nExp ? ` · ⚠ ${nExp} amb documents caducats` : '');
-      tableBox.replaceChildren(h('table', { class: 'grid' },
-        h('thead', {}, h('tr', {}, ['Participant', 'Tutor/a', 'Contacte', 'Setmanes', 'Casal', 'Total', 'Pagat', 'Pendent', 'Pagament', 'Contractació', 'Docs', 'Samarreta', 'Estat', ''].map((t) => h('th', {}, t)))),
-        h('tbody', {}, inscriptions.map((r) => h('tr', {},
-          h('td', {}, h('strong', {}, `${r.infant_cognoms}, ${r.infant_nom}`)),
+      if (adminFilters.week) {
+        const extra = [...new Set(inscriptions.flatMap((r) => Object.values(r.grups ?? {}).flatMap((g) => [g.mati, g.tarda])).filter(Boolean)), ...monitorCodes];
+        codisList.replaceChildren(...[...new Set(extra)].map((c) => h('option', { value: c })));
+      }
+      tableBox.replaceChildren(codisList, h('table', { class: 'grid' },
+        h('thead', {}, h('tr', {}, ['Participant', 'Tutor/a', 'Contacte', 'Setmanes', 'Casal', 'Total', 'Pagat', 'Pendent', 'Pagament', 'Contractació', 'Docs', 'Samarreta', 'Estat', ...(adminFilters.week ? ['Grup matí', 'Grup tarda'] : []), ''].map((t) => h('th', {}, t)))),
+        h('tbody', {}, inscriptions.map((r) => h('tr', { class: r.grup_o_amics ? 'row-grup' : '' },
+          h('td', {}, h('strong', {}, `${r.infant_cognoms}, ${r.infant_nom}`),
+            r.grup_o_amics ? h('div', { class: 'small' }, chip(r.amics ? `Amics (${r.amics})` : 'Grup', 'warn')) : null),
           h('td', {}, `${r.tutor_nom} ${r.tutor_cognoms}`),
           h('td', {}, r.telefon_1, h('div', { class: 'small muted' }, r.email)),
           h('td', {}, `M:${r.setmanes_mati.length} T:${r.setmanes_tarda.length}`),
@@ -866,6 +926,7 @@ async function adminListView() {
           h('td', {}, r.docs_caducats.length ? chip(`⚠ Caducat: ${r.docs_caducats.map((k) => t(DOC_SHORT[k] ?? k)).join(', ')}`, 'bad') : r.docs_completa ? chip('Completa', 'ok') : chip('Incompleta', 'warn')),
           h('td', {}, r.samarreta_entregada ? chip('Entregada', 'ok') : chip('Pendent', 'grey')),
           h('td', {}, r.status === 'submitted' ? chip('Enviada', 'ok') : chip('Esborrany', 'grey')),
+          ...(adminFilters.week ? [gcell(r, 'mati'), gcell(r, 'tarda')] : []),
           h('td', {}, h('a', { class: 'btn small', href: `#/admin/i/${r.id}` }, 'Obre')))))));
     } catch (e) { toast(e.message, true); }
   }
@@ -875,7 +936,7 @@ async function adminListView() {
     years.map((y) => h('option', { value: String(y), selected: String(y) === adminFilters.temporada }, String(y))));
   const numFilter = (key, label) => h('label', { class: 'field' }, label, h('input', { type: 'number', min: '0', max: '2100', value: adminFilters[key], oninput: (e) => { adminFilters[key] = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } }));
   mount(layout(h('div', {},
-    h('div', { class: 'spread' }, h('h1', {}, 'Inscripcions'), exportLink),
+    h('div', { class: 'spread' }, h('h1', {}, 'Inscripcions'), h('div', { class: 'row tight' }, weekLink, exportLink)),
     h('div', { class: 'card' }, h('div', { class: 'filters' },
       h('label', { class: 'field' }, 'Cerca (nom, DNI, correu)', h('input', { type: 'text', value: adminFilters.q, oninput: (e) => { adminFilters.q = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } })),
       sel('week', 'Setmana', cat.weeks.map((w) => [w.id, w.label])),
@@ -1141,6 +1202,7 @@ async function tariffsView() {
         h('div', { class: 'row' }, orgField('iban', 'IBAN'), orgField('bizum', 'Bizum (telèfon)')),
         h('div', { class: 'row' }, orgField('payment_platform_label', 'Botó de pagament en línia (text)'), orgField('payment_platform_url', 'Botó de pagament en línia (enllaç https, opcional)')),
         orgField('payment_instructions', 'Instruccions de pagament per a les famílies', { area: true }),
+        orgField('grups_monitors', 'Monitors per grup (una línia per grup)', { area: true, hint: 'Un per línia, amb el format CODI=Nom del monitor. Per exemple: K02=LUCAS. Els codis són els que es trien per setmana a la llista d\'inscripcions.' }),
         h('label', { class: 'field' }, 'IVA inclòs en els preus (%)', numIn(() => org.vat_percent, (v) => (org.vat_percent = v)), h('div', { class: 'hint' }, '0 = operació exempta d\'IVA. Si és més gran, els preus s\'entenen amb IVA inclòs i la factura en mostra el desglossament. Confirma-ho amb la gestoria.')),
         orgField('tax_note', 'Nota fiscal / IVA (peu dels documents)', { area: true, hint: 'P. ex. "Operació exempta d\'IVA segons l\'art. 20 de la Llei 37/1992". Confirmar amb la gestoria.' }),
         orgField('footer', 'Peu de pàgina addicional', { area: true }),

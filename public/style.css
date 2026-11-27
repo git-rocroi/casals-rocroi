@@ -127,3 +127,9 @@ input.inline-date { display: inline-block; width: auto; margin: 0 0 0 .3rem; pad
 details > summary { cursor: pointer; padding: .2rem 0; }
 
 .lang-sel { width: auto; padding: .3rem .4rem; font-size: .9rem; }
+
+/* Inscripcions amb grup o amics: fila destacada a la llista de l'administració */
+tr.row-grup td { background: #fff6cc; }
+
+/* L'atribut hidden sempre amaga l'element (també els botons amb classe .btn) */
+[hidden] { display: none !important; }

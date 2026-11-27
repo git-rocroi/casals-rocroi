@@ -8,6 +8,7 @@ import {
 import { computeEconomy, acceptedQuote, round2 } from './pricing.js';
 import { contractStatus, newContract } from './contracts.js';
 import { buildZip } from './zip.js';
+import { buildXlsx } from './xlsx.js';
 import { todayISO } from './calendar.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -294,6 +295,9 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       created_at: rec.created_at,
       updated_at: rec.updated_at,
       submitted_at: rec.submitted_at,
+      grup_o_amics: rec.participant.ve_amb_grup === true || rec.participant.vens_amb_amics === true,
+      amics: (rec.participant.amics ?? []).length,
+      grups: rec.admin?.grups ?? {},
     };
   }
 
@@ -659,9 +663,27 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     return n;
   }
 
-  // ---------- CSV (compatible amb Excel espanyol: ; + coma decimal + BOM UTF-8) ----------
+  // ---------- exportacions (Excel) ----------
+  // Ordre de les columnes: primer les dades de la inscripció tal com les demana l'organització;
+  // al final, les dades internes d'administració.
   const yn = (v) => (v === true ? 'Sí' : v === false ? 'No' : '');
   const weekLabel = (id) => catalog.weeks.find((w) => w.id === id)?.label ?? id;
+  const SEXE_TXT = { nen: 'Nen', nena: 'Nena', altre: 'Altre' };
+  const AGE_BANDS = [['3 a 5 anys', 3, 5], ['6 a 9 anys', 6, 9], ['10 a 12 anys', 10, 12], ['13 a 15 anys', 13, 15], ['16 a 17 anys', 16, 17]];
+  const bandOf = (edat) => {
+    const b = AGE_BANDS.find(([, lo, hi]) => edat !== null && edat !== undefined && edat >= lo && edat <= hi);
+    return b ? b[0] : 'Fora de franja';
+  };
+  const fullName = (rec) => [rec.participant.infant_nom, rec.participant.infant_cognoms].filter(Boolean).join(' ');
+  const amicsNoms = (rec) => (rec.participant.amics ?? []).map((a) => [a.nom, a.cognoms].filter(Boolean).join(' ')).filter(Boolean);
+  const grupOAmics = (rec) => {
+    const parts = [];
+    if (rec.participant.ve_amb_grup === true) parts.push(`Grup: ${rec.participant.nom_grup || 'sí'}`);
+    if (rec.participant.vens_amb_amics === true && amicsNoms(rec).length) parts.push(`Amics: ${amicsNoms(rec).join('; ')}`);
+    return parts.join(' · ');
+  };
+  const adultsText = (rec) => (rec.logistics.adults_autoritzats ?? []).map((a) => [a.nom_complet, a.dni, a.relacio].filter(Boolean).join(', ')).join(' | ');
+
   function csvCell(v) {
     if (v === null || v === undefined) return '';
     let s;
@@ -672,72 +694,102 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     }
     return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
+
   function buildCsv(items) {
-    const cols = [
-      ['id', ({ rec }) => rec.id],
-      ['estat', ({ rec }) => rec.status],
-      ['any_casal', ({ rec }) => rec.season_year],
-      ['data_inscripcio', ({ rec }) => rec.created_at],
-      ['tutor_nom', ({ rec }) => rec.tutor.tutor_nom],
-      ['tutor_cognoms', ({ rec }) => rec.tutor.tutor_cognoms],
-      ['telefon_1', ({ rec }) => rec.tutor.telefon_1],
-      ['telefon_2', ({ rec }) => rec.tutor.telefon_2],
-      ['email', ({ rec }) => rec.tutor.email],
-      ['adreca', ({ rec }) => [rec.tutor.adreca_carrer, rec.tutor.adreca_linia_2].filter(Boolean).join(', ')],
-      ['codi_postal', ({ rec }) => rec.tutor.adreca_codi_postal],
-      ['ciutat', ({ rec }) => rec.tutor.adreca_ciutat],
-      ['provincia', ({ rec }) => rec.tutor.adreca_provincia],
-      ['com_ens_has_conegut', ({ rec }) => rec.tutor.com_ens_has_conegut],
-      ['accepta_newsletter', ({ rec }) => yn(rec.consents.accepta_newsletter?.value)],
-      ['infant_nom', ({ rec }) => rec.participant.infant_nom],
-      ['infant_cognoms', ({ rec }) => rec.participant.infant_cognoms],
-      ['data_naixement', ({ rec }) => rec.participant.data_naixement],
-      ['edat', ({ s }) => s.edat],
-      ['sexe', ({ rec }) => rec.participant.sexe],
-      ['temporada', ({ rec }) => rec.season_year],
-      ['dni_nie', ({ dec }) => dec.psens.dni_nie],
-      ['num_cat_salut', ({ dec }) => dec.psens.num_cat_salut],
-      ['escola_i_curs', ({ rec }) => rec.participant.escola_i_curs],
-      ['talla_samarreta', ({ rec }) => rec.participant.talla_samarreta],
-      ['talla_verificada', ({ rec }) => rec.admin.talla_verificada],
-      ['samarreta_entregada', ({ rec }) => yn(!!rec.admin.control_samarretes_entregades)],
-      ['te_malaltia', ({ dec }) => yn(dec.psens.te_malaltia)],
-      ['sap_nedar', ({ dec }) => yn(dec.psens.sap_nedar)],
-      ['apte_esport', ({ dec }) => yn(dec.psens.apte_esport)],
-      ['ve_amb_grup', ({ rec }) => yn(rec.participant.ve_amb_grup)],
-      ['nom_grup', ({ rec }) => rec.participant.nom_grup],
-      ['servei_acollida', ({ rec }) => yn(rec.logistics.servei_acollida)],
-      ['pot_marxar_sol', ({ rec }) => yn(rec.logistics.pot_marxar_sol)],
-      ['tipus_casal', ({ s }) => s.tipus.join(' | ')],
-      ['setmanes_mati', ({ rec }) => rec.calendar.setmanes_mati.map(weekLabel).join(' | ')],
-      ['setmanes_tarda', ({ rec }) => rec.calendar.setmanes_tarda.map(weekLabel).join(' | ')],
-      ['dinar_setmanes', ({ rec }) => rec.calendar.dinar_setmanes_completes.map(weekLabel).join(' | ')],
-      ['dinar_dies_solts', ({ rec }) => rec.calendar.dinar_dies_concrets.join(' | ')],
-      ['familia_monoparental', ({ rec }) => yn(rec.es_familia_monoparental)],
-      ['suma_matins', ({ eco }) => eco.suma_matins],
-      ['suma_tardes', ({ eco }) => eco.suma_tardes],
-      ['preu_casal', ({ eco }) => eco.preu_casal],
-      ['suma_dinars', ({ eco }) => eco.suma_dinars],
-      ['descompte_tot_dia', ({ eco }) => eco.descompte_tot_dia],
-      ['tarifa', ({ eco }) => eco.tarifa_label],
-      ['dte_percentatge', ({ eco }) => eco.dte_percentatge],
-      ['valor_total', ({ eco }) => eco.valor_total],
-      ['total_pagat', ({ eco }) => eco.imports_pagats],
-      ['pendent_de_pagament', ({ eco }) => eco.pendent_de_pagament],
-      ['docs_completa', ({ s }) => yn(s.docs_completa)],
-      ['estat_contractacio', ({ s }) => s.contract_status],
-      ['num_pressupost', ({ s }) => s.num_pressupost],
-      ['num_factura', ({ s }) => s.num_rebut],
-      ['caducitat_identitat', ({ rec }) => rec.docs.identitat_infant?.expires_at],
-      ['caducitat_cat_salut', ({ rec }) => rec.docs.cat_salut?.expires_at],
-      ['docs_caducats', ({ s }) => s.docs_caducats.join(' | ')],
-    ];
-    for (let i = 1; i <= catalog.max_payments; i++) {
-      const get = (field) => ({ dec }) => dec.pagaments.find((p) => p.numero_pagament === i)?.[field];
-      cols.push([`pagament_${i}_import`, (x) => { const v = get('import')(x); return v === undefined ? '' : v; }]);
-      cols.push([`pagament_${i}_data`, get('data_pagament')]);
-      cols.push([`pagament_${i}_metode`, get('metode_pagament')]);
-    }
+    const types = catalog.casal_types_all ?? catalog.casal_types;
+    const weeks = catalog.weeks;
+    const cols = [];
+    const add = (header, fn) => cols.push([header, fn]);
+    const pay = (n) => ({ dec }) => dec.pagaments.find((p) => p.numero_pagament === n);
+    const docOk = (k) => ({ s }) => (s.doc_status[k] && s.doc_status[k] !== 'pendent' ? 'Sí' : 'No');
+
+    // 1. dades de l'infant
+    add('Nom', ({ rec }) => rec.participant.infant_nom);
+    add('Cognoms', ({ rec }) => rec.participant.infant_cognoms);
+    add('Data de naixement', ({ rec }) => rec.participant.data_naixement);
+    add('Talla de samarreta del casal', ({ rec }) => rec.participant.talla_samarreta);
+    add('DNI/NIE', ({ dec }) => dec.psens.dni_nie);
+    add('Nº Cat Salut', ({ dec }) => dec.psens.num_cat_salut);
+    add('Alguna malaltia a informar als monitors del casal', ({ dec }) => (dec.psens.te_malaltia === true ? dec.psens.malaltia_detall || 'Sí' : yn(dec.psens.te_malaltia)));
+    add('Escola i curs', ({ rec }) => rec.participant.escola_i_curs);
+    add('Vens amb amics? Quins?', ({ rec }) => (rec.participant.vens_amb_amics === true ? `Sí: ${amicsNoms(rec).join('; ')}` : yn(rec.participant.vens_amb_amics)));
+    add('Vens amb un grup organitzat? Quin?', ({ rec }) => (rec.participant.ve_amb_grup === true ? `Sí: ${rec.participant.nom_grup}` : yn(rec.participant.ve_amb_grup)));
+    add("L'infant té la cartilla de vacunació al dia?", ({ dec }) => yn(dec.psens.cartilla_vacunacio_dia));
+    add("L'infant sap nedar?", ({ dec }) => yn(dec.psens.sap_nedar));
+    add("L'infant és apte per a practicar esport?", ({ dec }) => yn(dec.psens.apte_esport));
+    add("Requeriu servei d'acollida? (de 8h a 9h, gratuït)", ({ rec }) => yn(rec.logistics.servei_acollida));
+    add("L'infant pot marxar a casa sense cap adult responsable?", ({ rec }) => yn(rec.logistics.pot_marxar_sol));
+    add('Adults que el recolliran (nom, DNI i relació, per ordre)', ({ rec }) => adultsText(rec));
+
+    // 2. tipus de casal i setmanes
+    for (const tp of types) add(tp, ({ s }) => (s.tipus.includes(tp) ? 'Sí' : ''));
+    for (const w of weeks) add(`MATÍ: ${w.label}`, ({ rec }) => (rec.calendar.setmanes_mati.includes(w.id) ? 'Sí' : ''));
+    for (const w of weeks) add(`TARDA: ${w.label}`, ({ rec }) => (rec.calendar.setmanes_tarda.includes(w.id) ? 'Sí' : ''));
+    for (const w of weeks) add(`DINAR: ${w.label}`, ({ rec }) => (rec.calendar.dinar_setmanes_completes.includes(w.id) ? 'Sí' : ''));
+    add('Dinar: dies concrets', ({ rec }) => rec.calendar.dinar_dies_concrets.join(' | '));
+
+    // 3. econòmiques i pagaments 1-3
+    add('Suma Dinars', ({ eco }) => eco.suma_dinars);
+    add('Suma Matins', ({ eco }) => eco.suma_matins);
+    add('Suma Tardes', ({ eco }) => eco.suma_tardes);
+    add('Preu Casal', ({ eco }) => eco.preu_casal);
+    add('DTE %', ({ eco }) => eco.dte_percentatge);
+    add('Valor Total', ({ eco }) => eco.valor_total);
+    const pagament = (n) => {
+      add(`${n}º Pagament`, ({ dec }) => pay(n)({ dec })?.import ?? '');
+      add('Data Pagament', ({ dec }) => pay(n)({ dec })?.data_pagament ?? '');
+      add('Métode Pagament', ({ dec }) => pay(n)({ dec })?.metode_pagament ?? '');
+      add('Pendent de Pagament', ({ dec, eco }) => {
+        if (!pay(n)({ dec })) return '';
+        const cobrat = dec.pagaments.filter((p) => p.numero_pagament <= n).reduce((s, p) => s + (p.import || 0), 0);
+        return round2(eco.valor_total - cobrat);
+      });
+      add('OBSERVACIONS', ({ dec }) => pay(n)({ dec })?.observacions ?? '');
+    };
+    for (let n = 1; n <= Math.min(3, catalog.max_payments); n++) pagament(n);
+
+    // 4. documentació i consentiments
+    add('Adjunta la fitxa de salut en cas de malaltia', docOk('fitxa_salut'));
+    add("Adjunto document d'identitat de l'infant (DNI/NIE/Passaport/Llibre de família)", docOk('identitat_infant'));
+    add('Adjunto document del carnet de Cat Salut', docOk('cat_salut'));
+    add("Adjunta la fitxa d'autorització cumplimentada i firmada", docOk('autoritzacio'));
+    add('Ets família monoparental?', ({ rec }) => yn(rec.es_familia_monoparental));
+    add('Adjunta el document acreditatiu de família monoparental', docOk('monoparental'));
+    add('Accepta la Política de Privacitat', ({ rec }) => yn(rec.consents.accepta_privacitat?.value));
+    add('Adjunta el justificant de pagament', docOk('justificants_pagament'));
+
+    // 5. famílies
+    add('Data inscripció', ({ rec }) => rec.created_at);
+    add('Nom (tutor/a)', ({ rec }) => rec.tutor.tutor_nom);
+    add('Cognoms (tutor/a)', ({ rec }) => rec.tutor.tutor_cognoms);
+    add('Telèfon de contacte 1', ({ rec }) => rec.tutor.telefon_1);
+    add('Telèfon de contacte 2', ({ rec }) => rec.tutor.telefon_2);
+    add('Correu electrònic', ({ rec }) => rec.tutor.email);
+    add("Accepto subscriure'm a notícies dels Casals i ofertes de RocRoi", ({ rec }) => yn(rec.consents.accepta_newsletter?.value));
+    add('Província', ({ rec }) => rec.tutor.adreca_provincia);
+    add('Codi Postal', ({ rec }) => rec.tutor.adreca_codi_postal);
+    add('Carrer', ({ rec }) => rec.tutor.adreca_carrer);
+    add('Ciutat', ({ rec }) => rec.tutor.adreca_ciutat);
+    add('Línia 2', ({ rec }) => rec.tutor.adreca_linia_2);
+    add('Com ens has conegut?', ({ rec }) => rec.tutor.com_ens_has_conegut);
+    add('Control samarretes entregades', ({ rec }) => yn(!!rec.admin.control_samarretes_entregades));
+
+    // 6. pagaments 4 en endavant
+    for (let n = 4; n <= catalog.max_payments; n++) pagament(n);
+
+    // 7. dades internes d'administració
+    add('ID inscripció', ({ rec }) => rec.id);
+    add('Estat', ({ rec }) => rec.status);
+    add('Any casal', ({ rec }) => rec.season_year);
+    add('Tarifa', ({ eco }) => eco.tarifa_label);
+    add('Estat pagament', ({ s }) => s.pagament_estat);
+    add('Estat contractació', ({ s }) => s.contract_status);
+    add('Número pressupost', ({ s }) => s.num_pressupost);
+    add('Número factura', ({ s }) => s.num_rebut);
+    add('Documents caducats', ({ s }) => s.docs_caducats.join(' | '));
+    add('Caducitat document identitat', ({ rec }) => rec.docs.identitat_infant?.expires_at);
+    add('Caducitat carnet Cat Salut', ({ rec }) => rec.docs.cat_salut?.expires_at);
+
     const lines = [cols.map(([h]) => h).join(';')];
     for (const it of items) {
       const ctx = { ...it, eco: economy(it.rec, it.dec) };
@@ -746,7 +798,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     return '﻿' + lines.join('\r\n') + '\r\n';
   }
 
-  async function csvExport(filters) {
+  /** Inscripcions que compleixen els filtres, amb les dades completes (una lectura per a tots els exports). */
+  async function exportItems(filters) {
     const wanted = new Set((await listAll(filters)).map((r) => r.id));
     const items = [];
     for (const f of await listFiles()) {
@@ -754,7 +807,128 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       if (r && wanted.has(r.rec.id)) items.push({ ...r, s: summary(r.rec, r.dec) });
     }
     items.sort((a, b) => (a.rec.participant.infant_cognoms + a.rec.participant.infant_nom).localeCompare(b.rec.participant.infant_cognoms + b.rec.participant.infant_nom, 'ca'));
-    return buildCsv(items);
+    return items;
+  }
+
+  async function csvExport(filters) {
+    return buildCsv(await exportItems(filters));
+  }
+
+  /**
+   * Llibre setmanal (Excel): General, Acollida, un full per grup (matí i tarda) amb el nom del monitor,
+   * Per edats, Menjador i Recompte. Els grups es trien per setmana a la llista; els monitors, a la configuració.
+   */
+  async function weeklyExport(filters, monitors = {}) {
+    const week = filters.week;
+    if (!week) throw new HttpError(400, 'week_required', 'Cal seleccionar una setmana per exportar-la');
+    const items = await exportItems(filters);
+    const wl = weekLabel(week);
+    const DAYS = ['DLL', 'DM', 'DX', 'DJ', 'DV'];
+    const mati = (it) => it.rec.calendar.setmanes_mati.includes(week);
+    const tarda = (it) => it.rec.calendar.setmanes_tarda.includes(week);
+    const dinar = (it) => it.rec.calendar.dinar_setmanes_completes.includes(week);
+    const acollida = (it) => it.rec.logistics.servei_acollida === true && mati(it);
+    const gMati = (it) => (it.rec.admin?.grups?.[week]?.mati ?? '').trim();
+    const gTarda = (it) => (it.rec.admin?.grups?.[week]?.tarda ?? '').trim();
+    const casal = (it) => it.rec.calendar.tipus_per_setmana?.[week] || it.rec.calendar.tipus_casal || it.s.tipus.join(' | ');
+    const hl = (it) => it.rec.participant.ve_amb_grup === true || it.rec.participant.vens_amb_amics === true;
+    const obs = (it) => (it.dec.psens.te_malaltia === true ? it.dec.psens.malaltia_detall || 'Malaltia (veure fitxa)' : '');
+    const byName = (a, b) => (a.rec.participant.infant_cognoms + a.rec.participant.infant_nom).localeCompare(b.rec.participant.infant_cognoms + b.rec.participant.infant_nom, 'ca');
+    const sex = (it) => SEXE_TXT[it.rec.participant.sexe] ?? '';
+    const tutorCols = (it) => [it.rec.tutor.tutor_nom, it.rec.tutor.tutor_cognoms, it.rec.tutor.telefon_1, it.rec.tutor.telefon_2, it.rec.tutor.email];
+    const sheetOf = (name, title, header, rows, hlRows, widths) => ({
+      name,
+      rows: [[title], ...(header ? [header] : []), ...rows].map((r) => r),
+      titleRows: [0],
+      headerRow: header ? 1 : null,
+      hlRows: new Set([...hlRows].map((i) => i + (header ? 2 : 1))),
+      widths,
+    });
+    const sheets = [];
+
+    // GENERAL
+    const gen = [...items].sort((a, b) => (gMati(a) || '~').localeCompare(gMati(b) || '~', 'ca') || byName(a, b));
+    const genRows = gen.map((it) => [
+      it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, it.rec.participant.data_naixement, it.s.edat, casal(it),
+      gMati(it), gTarda(it), bandOf(it.s.edat), sex(it), yn(acollida(it)), yn(dinar(it)), yn(tarda(it)),
+      yn(it.dec.psens.sap_nedar), yn(it.rec.logistics.pot_marxar_sol), adultsText(it.rec), grupOAmics(it.rec), obs(it), ...tutorCols(it),
+    ]);
+    sheets.push(sheetOf('GENERAL', `Setmana: ${wl} · Tots els participants (${items.length})`,
+      ['Nom', 'Cognoms', 'Data naixement', 'Edat', 'Casal origen', 'Grup matí', 'Grup tarda', "Franja d'edat", 'Sexe', 'Acollida',
+        'Menjador', 'Tarda', 'Sap nedar?', 'Pot sortir sol?', 'Responsable / recollida', 'Vens amb grup o amics', 'Observacions',
+        'Nom tutor', 'Cognoms tutor', 'Telèfon 1', 'Telèfon 2', 'Correu electrònic'],
+      genRows, gen.map((it, i) => (hl(it) ? i : -1)).filter((i) => i >= 0), [14, 20, 13, 7, 14, 11, 11, 13, 9, 10, 10, 9, 10, 11, 40, 40, 30, 16, 18, 16, 16, 28]));
+
+    // ACOLLIDA
+    const acol = items.filter(acollida).sort(byName);
+    sheets.push(sheetOf('ACOLLIDA', `Acollida · ${wl}`,
+      ['Nom', 'Cognoms', 'Data naixement', 'Grup matí', ...DAYS, 'Responsable / recollida', 'Observacions', 'Nom tutor', 'Telèfon 1', 'Telèfon 2'],
+      acol.map((it) => [it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, it.rec.participant.data_naixement, gMati(it),
+        ...DAYS.map(() => 'Sí'), adultsText(it.rec), obs(it), it.rec.tutor.tutor_nom, it.rec.tutor.telefon_1, it.rec.tutor.telefon_2]),
+      acol.map((it, i) => (hl(it) ? i : -1)).filter((i) => i >= 0), [14, 20, 13, 11, 6, 6, 6, 6, 6, 40, 30, 16, 16, 16]));
+
+    // Un full per grup (matí o tarda)
+    const codes = [...new Set([...items.map(gMati), ...items.map(gTarda)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ca', { numeric: true }));
+    for (const code of codes) {
+      const members = items.filter((it) => (gMati(it) === code && mati(it)) || (gTarda(it) === code && tarda(it))).sort(byName);
+      const monitor = monitors[code] ?? '';
+      sheets.push(sheetOf(code, `Grup ${code} · Monitor: ${monitor || '(sense assignar)'} · ${wl}`,
+        ['Nom', 'Cognoms', 'Data naixement', 'Edat', 'Casal origen', 'Acollida', ...DAYS, 'Menjador', 'Tarda', 'Sap nedar?', 'Pot sortir sol?',
+          'Responsable / recollida', 'Vens amb grup o amics', 'Observacions', 'Telèfon 1', 'Telèfon 2'],
+        members.map((it) => [it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, it.rec.participant.data_naixement, it.s.edat,
+          casal(it), yn(acollida(it)), ...DAYS.map(() => ((gMati(it) === code && mati(it)) || (gTarda(it) === code && tarda(it)) ? 'Sí' : '')),
+          yn(dinar(it)), yn(tarda(it)), yn(it.dec.psens.sap_nedar), yn(it.rec.logistics.pot_marxar_sol), adultsText(it.rec), grupOAmics(it.rec),
+          obs(it), it.rec.tutor.telefon_1, it.rec.tutor.telefon_2]),
+        members.map((it, i) => (hl(it) ? i : -1)).filter((i) => i >= 0), [14, 20, 13, 7, 14, 10, 6, 6, 6, 6, 6, 10, 9, 40, 40, 30, 16, 16]));
+    }
+    const sinGrup = items.filter((it) => mati(it) && !gMati(it)).sort(byName);
+    if (sinGrup.length) {
+      sheets.push(sheetOf('SENSE GRUP', `Sense grup de matí assignat · ${wl}`,
+        ['Nom', 'Cognoms', 'Data naixement', 'Edat', 'Casal origen', 'Vens amb grup o amics', 'Telèfon 1'],
+        sinGrup.map((it) => [it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, it.rec.participant.data_naixement, it.s.edat, casal(it), grupOAmics(it.rec), it.rec.tutor.telefon_1]),
+        [], [14, 20, 13, 7, 14, 40, 16]));
+    }
+
+    // PER EDATS
+    const perEdats = items.slice().sort((a, b) => {
+      const ia = AGE_BANDS.findIndex(([l]) => l === bandOf(a.s.edat));
+      const ib = AGE_BANDS.findIndex(([l]) => l === bandOf(b.s.edat));
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a.s.edat ?? 99) - (b.s.edat ?? 99) || byName(a, b);
+    });
+    sheets.push(sheetOf('PER EDATS', `Participants per franja d'edat · ${wl}`,
+      ["Franja d'edat", 'Nom', 'Cognoms', 'Edat', 'Sexe', 'Casal origen', 'Grup matí'],
+      perEdats.map((it) => [bandOf(it.s.edat), it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, it.s.edat, sex(it), casal(it), gMati(it)]),
+      [], [18, 14, 20, 7, 9, 16, 12]));
+
+    // MENJADOR
+    const men = items.filter(dinar).sort((a, b) => (gMati(a) || '~').localeCompare(gMati(b) || '~', 'ca') || byName(a, b));
+    sheets.push(sheetOf('MENJADOR', `Menjador · ${wl} (${men.length} ${men.length === 1 ? 'infant' : 'infants'} amb dinar de setmana completa)`,
+      ['Nom', 'Cognoms', 'Grup matí', ...DAYS, 'Tarda', 'Responsable / recollida', 'Observacions (malalties i al·lèrgies)', 'Nom tutor', 'Telèfon 1'],
+      men.map((it) => [it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, gMati(it), ...DAYS.map(() => 'Sí'), yn(tarda(it)),
+        adultsText(it.rec), obs(it), it.rec.tutor.tutor_nom, it.rec.tutor.telefon_1]),
+      men.map((it, i) => (obs(it) ? i : -1)).filter((i) => i >= 0), [14, 20, 11, 6, 6, 6, 6, 6, 9, 40, 40, 16, 16]));
+
+    // RECOMPTE
+    const count = (fn) => items.filter(fn).length;
+    const rec = [['Setmana', wl], ['Participants', items.length], ['Nens', count((it) => it.rec.participant.sexe === 'nen')],
+      ['Nenes', count((it) => it.rec.participant.sexe === 'nena')], ['Altre / sense indicar', count((it) => !['nen', 'nena'].includes(it.rec.participant.sexe))]];
+    rec.push(['—', '—']);
+    for (const [label] of AGE_BANDS) rec.push([`Franja ${label}`, count((it) => bandOf(it.s.edat) === label)]);
+    rec.push(['Fora de franja', count((it) => bandOf(it.s.edat) === 'Fora de franja')]);
+    rec.push(['—', '—']);
+    rec.push(['Matí (participants)', count(mati)], ['Tarda (participants)', count(tarda)], ['Menjador (dinar setmana completa)', count(dinar)],
+      ['Acollida de 8h a 9h', count(acollida)], ['Vens amb grup o amics', count(hl)]);
+    rec.push(['—', '—']);
+    for (const tp of catalog.casal_types_all ?? catalog.casal_types) rec.push([`Casal: ${tp}`, count((it) => it.s.tipus.includes(tp))]);
+    rec.push(['—', '—']);
+    for (const code of codes) {
+      rec.push([`Grup matí ${code}${monitors[code] ? ` (${monitors[code]})` : ''}`, count((it) => gMati(it) === code && mati(it))]);
+      rec.push([`Grup tarda ${code}${monitors[code] ? ` (${monitors[code]})` : ''}`, count((it) => gTarda(it) === code && tarda(it))]);
+    }
+    rec.push(['Sense grup de matí', count((it) => mati(it) && !gMati(it))]);
+    sheets.push(sheetOf('RECOMPTE', `Recompte setmanal · ${wl}`, ['Concepte', 'Valor'], rec, [], [44, 14]));
+
+    return buildXlsx(sheets);
   }
 
   return {
@@ -762,6 +936,6 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     create, get, patch, submit, removeInscription, listForUser, listAll, seasons, toApi,
     warmIndex: ensureIndex, invalidateIndex,
     uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry, markNotified, setLang, previousDocs, importPreviousDocs,
-    zipForInscription, exportUserData, deleteUserData, csvExport,
+    zipForInscription, exportUserData, deleteUserData, csvExport, weeklyExport,
   };
 }

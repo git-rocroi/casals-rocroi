@@ -27,8 +27,9 @@ export const DEFAULT_ORG = {
   tax_note: '',
   footer: '',
   vat_percent: 0, // 0 = operació exempta d'IVA; >0 = els preus inclouen aquest % d'IVA i es desglossa a la factura
+  grups_monitors: '', // un per línia: CODI=Nom del monitor (p. ex. K02=LUCAS), per als fulls del llibre setmanal
 };
-const MAX = { ...Object.fromEntries(['es', 'fr', 'en'].flatMap((l) => [[`email_confirmacio_${l}`, 2000], [`email_recordatori_${l}`, 2000], [`llista_portar_${l}`, 1500]])), payment_instructions: 1000, tax_note: 500, footer: 500, email_confirmacio: 2000, email_recordatori: 2000, llista_portar: 1500, payment_platform_label: 60, payment_platform_url: 300 };
+const MAX = { grups_monitors: 1500, ...Object.fromEntries(['es', 'fr', 'en'].flatMap((l) => [[`email_confirmacio_${l}`, 2000], [`email_recordatori_${l}`, 2000], [`llista_portar_${l}`, 1500]])), payment_instructions: 1000, tax_note: 500, footer: 500, email_confirmacio: 2000, email_recordatori: 2000, llista_portar: 1500, payment_platform_label: 60, payment_platform_url: 300 };
 
 const AAD = 'settings:smtp';
 const DEFAULT_SMTP = { host: '', port: 587, secure: false, starttls: true, user: '', pass_enc: '', from: '', reject_unauthorized: true };
@@ -151,4 +152,14 @@ export function createSettings({ store, cry, catalog, buildWeeks }) {
   const validSeason = (s) => validMMDD(s?.start_anchor) && validMMDD(s?.end_anchor) && String(s.start_anchor) < String(s.end_anchor);
 
   return { load, update, validSeason, current: () => cur, view, smtpEffective, missingFiscal, missingInvoice };
+}
+
+/** Converteix "K02=LUCAS" (una per línia; també "K02: LUCAS") en { K02: 'LUCAS' }. */
+export function parseMonitors(text) {
+  const out = {};
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const m = line.match(/^\s*([^=:]+?)\s*[=:]\s*(.+?)\s*$/);
+    if (m) out[m[1]] = m[2];
+  }
+  return out;
 }
