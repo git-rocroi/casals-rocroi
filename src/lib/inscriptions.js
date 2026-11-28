@@ -11,6 +11,7 @@ import { buildZip } from './zip.js';
 import { ACOLLIDA_DIES } from './schema.js';
 import { buildXlsx } from './xlsx.js';
 import { sheetsToPdf } from './pdf.js';
+import { proposeGroups, avisosAmics } from './grouping.js';
 import { todayISO } from './calendar.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -299,6 +300,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       submitted_at: rec.submitted_at,
       grup_o_amics: rec.participant.ve_amb_grup === true || rec.participant.vens_amb_amics === true,
       amics: (rec.participant.amics ?? []).length,
+      amics_noms: rec.participant.vens_amb_amics === true ? amicsNoms(rec) : [],
       grups: rec.admin?.grups ?? {},
     };
   }
@@ -423,7 +425,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const q = String(filters.q ?? '').trim().toLowerCase();
     const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     const nq = norm(q);
-    return rows
+    const out = rows
       .filter((r) => {
         if (filters.week && !r.setmanes.includes(filters.week)) return false;
         if (filters.tipus && !r.tipus.includes(filters.tipus)) return false;
@@ -446,6 +448,59 @@ export function createInscriptionService({ store, cry, catalog, config, settings
         return true;
       })
       .sort((a, b) => (a.infant_cognoms + a.infant_nom).localeCompare(b.infant_cognoms + b.infant_nom, 'ca'));
+    if (filters.week) {
+      // avisos d'amics amb els codis de grup guardats (sense desencriptar res)
+      const week = filters.week;
+      const byId = new Map(out.map((r) => [r.id, r]));
+      const av = avisosAmics(out.map((r) => groupItem(r, week)), (it, torn) => (byId.get(it.id)?.grups?.[week]?.[torn] ?? '').trim());
+      for (const r of out) r.avis_grup = (av.get(r.id) ?? []).join(' · ');
+    }
+    return out;
+  }
+
+  /** Dades d'un infant per a l'agrupació d'una setmana (a partir del resum). */
+  function groupItem(s, week) {
+    return {
+      id: s.id,
+      nom: `${s.infant_nom} ${s.infant_cognoms}`,
+      edat: s.edat,
+      mati: (s.setmanes_mati ?? []).includes(week),
+      tarda: (s.setmanes_tarda ?? []).includes(week),
+      amics: s.amics_noms ?? [],
+    };
+  }
+
+  /** Proposta de grups d'una setmana (només lectura). */
+  async function proposeGroupsFor(filters) {
+    if (!filters.week) throw new HttpError(400, 'week_required', 'Cal seleccionar una setmana');
+    const rows = await listAll(filters);
+    const items = rows.map((r) => groupItem(r, filters.week));
+    const nomOf = new Map(items.map((it) => [it.id, it.nom]));
+    const p = proposeGroups(items);
+    return {
+      week: filters.week,
+      total: items.length,
+      grups: p.groups.map((g) => ({ code: g.code, torn: g.torn, edat: g.edat, membres: g.ids.map((id) => nomOf.get(id)) })),
+      avisos: [...p.avisos.entries()].map(([id, textos]) => ({ id, nom: nomOf.get(id), textos })),
+      codes: Object.fromEntries([...p.codes.entries()].map(([id, c]) => [id, c])),
+    };
+  }
+
+  /** Aplica la proposta: escriu els codis de grup de la setmana a cada inscripció. */
+  async function applyGroups(filters, actor) {
+    const prop = await proposeGroupsFor(filters);
+    const week = filters.week;
+    let updated = 0;
+    const rows = await listAll(filters);
+    for (const r of rows) {
+      const c = prop.codes[r.id] ?? {};
+      await mutate(r.id, actor, (rec) => {
+        rec.admin = rec.admin ?? {};
+        rec.admin.grups = { ...(rec.admin.grups ?? {}), [week]: { mati: c.mati ?? '', tarda: c.tarda ?? '' } };
+      });
+      updated++;
+    }
+    return { updated, grups: prop.grups.length, avisos: prop.avisos.length };
   }
 
   /** Temporades existents (ordenades) més l'actual, per al desplegable del filtre. */
@@ -934,12 +989,20 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     rec.push(['Sense grup de matí', count((it) => mati(it) && !gMati(it))]);
     sheets.push(sheetOf('RECOMPTE', `Recompte setmanal · ${wl}`, ['Concepte', 'Valor'], rec, [], [44, 14]));
 
+    // Avisos d'amics que no han pogut anar al mateix grup (amb els codis assignats)
+    const itemById = new Map(items.map((it) => [it.s.id, it]));
+    const avisos = avisosAmics(items.map((it) => groupItem(it.s, week)), (it, torn) => (itemById.get(it.id)?.rec.admin?.grups?.[week]?.[torn] ?? '').trim());
+    const avisosRows = items.filter((it) => avisos.has(it.s.id)).map((it) => [
+      it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, gMati(it) || '—', gTarda(it) || '—', (avisos.get(it.s.id) ?? []).join(' · '),
+    ]);
+    sheets.push(sheetOf('AVISOS', `Avisos de grup (amics que no són al mateix grup) · ${wl}`,
+      ['Nom', 'Cognoms', 'Grup matí', 'Grup tarda', 'Avís'], avisosRows, [], [14, 20, 12, 12, 70]));
     return format === 'pdf' ? sheetsToPdf(sheets, { title: `Setmana ${wl} · Casal d'estiu RocRoi` }) : buildXlsx(sheets);
   }
 
   return {
     internals: { mutate, get, economy, docState, requiredDocs, docsComplete, toForm },
-    create, get, patch, submit, removeInscription, listForUser, listAll, seasons, toApi,
+    create, get, patch, submit, removeInscription, listForUser, listAll, seasons, toApi, proposeGroupsFor, applyGroups,
     warmIndex: ensureIndex, invalidateIndex,
     uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry, markNotified, setLang, previousDocs, importPreviousDocs,
     zipForInscription, exportUserData, deleteUserData, csvExport, weeklyExport,

@@ -1,0 +1,113 @@
+// Agrupació dels infants per setmana i torn (matí / tarda).
+// Regles: cada grup té com a màxim `max` infants (per defecte 6) i sempre són de la mateixa edat exacta.
+// Els amics indicats pels tutors s'intenten posar al mateix grup. Qui no es pot agrupar genera un avís.
+// Funcions pures: no toquen disc ni dades; reben i retornen objectes simples.
+
+export const MAX_GRUP = 6;
+const TORNS = ['mati', 'tarda'];
+const LLETRA_TORN = { mati: 'M', tarda: 'T' };
+const TORN_TXT = { mati: 'matí', tarda: 'tarda' };
+
+/** Normalitza un nom per comparar-lo (sense accents, minúscules, espais simples). */
+export function normNom(s) {
+  return String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/** Codi de grup generat: torn + edat + lletra (per exemple M09A, T09B). */
+export function codiGrup(torn, edat, index) {
+  return `${LLETRA_TORN[torn]}${String(edat).padStart(2, '0')}${String.fromCharCode(65 + index)}`;
+}
+
+/**
+ * Proposta de grups.
+ * items: [{ id, nom, edat, mati, tarda, amics: [str] }]
+ * Retorna { codes: Map(id -> { mati?, tarda? }), groups: [{ code, torn, edat, ids }], avisos: Map(id -> [text]) }
+ */
+export function proposeGroups(items, { max = MAX_GRUP } = {}) {
+  const codes = new Map();
+  const groups = [];
+  const porId = new Map(items.map((it) => [it.id, it]));
+
+  for (const torn of TORNS) {
+    const byAge = new Map();
+    for (const it of items) {
+      if (!it[torn] || it.edat === null || it.edat === undefined) continue;
+      if (!byAge.has(it.edat)) byAge.set(it.edat, []);
+      byAge.get(it.edat).push(it);
+    }
+    for (const edat of [...byAge.keys()].sort((a, b) => a - b)) {
+      const list = byAge.get(edat).sort((a, b) => normNom(a.nom).localeCompare(normNom(b.nom), 'ca'));
+      const n = Math.ceil(list.length / max);
+      let at = 0;
+      for (let c = 0; c < n; c++) {
+        const size = Math.floor(list.length / n) + (c < list.length % n ? 1 : 0);
+        const ids = list.slice(at, at + size).map((it) => it.id);
+        at += size;
+        const code = codiGrup(torn, edat, c);
+        groups.push({ code, torn, edat, ids });
+        for (const id of ids) codes.set(id, { ...(codes.get(id) ?? {}), [torn]: code });
+      }
+    }
+  }
+
+  // Amics: si estan al mateix torn i edat però en grups diferents, intentem ajuntar-los.
+  const grupDe = (id, torn) => groups.find((g) => g.torn === torn && g.ids.includes(id));
+  const moure = (id, torn, cap) => {
+    const origen = grupDe(id, torn);
+    if (!origen || origen === cap) return;
+    origen.ids = origen.ids.filter((x) => x !== id);
+    cap.ids.push(id);
+    codes.set(id, { ...(codes.get(id) ?? {}), [torn]: cap.code });
+  };
+  for (const it of items) {
+    for (const amic of it.amics ?? []) {
+      for (const o of items.filter((x) => x.id !== it.id && normNom(x.nom) === normNom(amic))) {
+        if (o.edat !== it.edat) continue; // edats diferents: no es poden ajuntar, es marca com a avís
+        for (const torn of TORNS) {
+          if (!it[torn] || !o[torn]) continue;
+          const gA = grupDe(it.id, torn);
+          const gB = grupDe(o.id, torn);
+          if (!gA || !gB || gA === gB) continue;
+          if (gB.ids.length < max) moure(it.id, torn, gB);
+          else if (gA.ids.length < max) moure(o.id, torn, gA);
+        }
+      }
+    }
+  }
+
+  return { codes, groups: groups.filter((g) => g.ids.length), avisos: avisosAmics(items, (it, torn) => codes.get(it.id)?.[torn] ?? '') };
+}
+
+/**
+ * Avisos per amics no agrupats: edat diferent, torn diferent o grup ple.
+ * codeOf(item, torn) retorna el codi de grup assignat (buit si no n'hi ha).
+ * Retorna Map(id -> [text]). Un amic no inscrit aquesta setmana no genera avís.
+ */
+export function avisosAmics(items, codeOf) {
+  const avisos = new Map();
+  const warn = (id, text) => {
+    if (!avisos.has(id)) avisos.set(id, []);
+    if (!avisos.get(id).includes(text)) avisos.get(id).push(text);
+  };
+  for (const it of items) {
+    for (const amic of it.amics ?? []) {
+      for (const o of items.filter((x) => x.id !== it.id && normNom(x.nom) === normNom(amic))) {
+        if (o.edat !== it.edat) {
+          warn(it.id, `${amic} té ${o.edat} anys: no pot anar al mateix grup`);
+          continue;
+        }
+        const torns = TORNS.filter((t) => it[t] && o[t]);
+        if (!torns.length) {
+          warn(it.id, `${amic} no fa el mateix torn aquesta setmana`);
+          continue;
+        }
+        for (const torn of torns) {
+          const a = codeOf(it, torn);
+          const b = codeOf(o, torn);
+          if (a && b && a !== b) warn(it.id, `No és al mateix grup que ${amic} (${TORN_TXT[torn]}: ${b})`);
+        }
+      }
+    }
+  }
+  return avisos;
+}

@@ -901,6 +901,34 @@ async function adminListView() {
   const exportLink = h('a', { class: 'btn secondary', href: '#' }, 'Exporta CSV (Excel)');
   const weekLink = h('a', { class: 'btn accent', href: '#', hidden: true }, 'Exporta la setmana (Excel)');
   const weekPdfLink = h('a', { class: 'btn accent', href: '#', hidden: true }, 'Exporta la setmana (PDF)');
+  const propostaBox = h('div', { hidden: true });
+  /** Proposta de grups de la setmana: es mostra i només s'aplica si l'administració ho confirma. */
+  async function showProposta() {
+    try {
+      const p = await api('GET', `/api/admin/grups/proposta?${new URLSearchParams(Object.entries(adminFilters).filter(([, v]) => v)).toString()}`);
+      propostaBox.hidden = false;
+      propostaBox.replaceChildren(h('div', { class: 'card' },
+        h('h3', {}, `Proposta de grups · ${p.total} infants`),
+        p.grups.length
+          ? h('ul', {}, p.grups.map((g) => h('li', {}, h('strong', {}, g.code), ` (${g.torn === 'mati' ? 'matí' : 'tarda'}, ${g.edat} anys, ${g.membres.length} infants): ${g.membres.join(', ')}`)))
+          : h('p', {}, 'Cap infant amb torn i edat per agrupar.'),
+        p.avisos.length
+          ? h('div', {}, h('h4', {}, `Avisos (${p.avisos.length})`), h('ul', {}, p.avisos.map((a) => h('li', {}, h('strong', {}, a.nom), ': ', a.textos.join(' · ')))))
+          : h('p', {}, 'Cap avís.'),
+        h('div', { class: 'row tight' },
+          h('button', { class: 'btn accent', type: 'button', onclick: async () => {
+            if (!confirm(`Aplicar la proposta? Sobreescriu els codis de grup actuals d'aquesta setmana.`)) return;
+            try {
+              const r = await api('POST', '/api/admin/grups/aplica', { week: adminFilters.week });
+              toast(`Grups aplicats a ${r.updated} inscripcions`);
+              propostaBox.hidden = true;
+              load();
+            } catch (e) { toast(e.message, true); }
+          } }, 'Aplica la proposta'),
+          h('button', { class: 'btn', type: 'button', onclick: () => { propostaBox.hidden = true; } }, 'Tanca'))));
+    } catch (e) { toast(e.message, true); }
+  }
+  const propostaBtn = h('button', { class: 'btn', type: 'button', hidden: true, onclick: showProposta }, 'Proposta de grups');
   const codisList = h('datalist', { id: 'codis-grups' });
   let monitorCodes = [];
   api('GET', '/api/admin/settings').then(({ settings }) => {
@@ -929,6 +957,8 @@ async function adminListView() {
     exportLink.href = `/api/admin/export.csv?${qs()}`;
     weekLink.hidden = !adminFilters.week;
     weekPdfLink.hidden = !adminFilters.week;
+    propostaBtn.hidden = !adminFilters.week;
+    if (!adminFilters.week) propostaBox.hidden = true;
     weekLink.href = `/api/admin/export-setmana.xlsx?${qs()}`;
     weekPdfLink.href = `/api/admin/export-setmana.pdf?${qs()}`;
     try {
@@ -942,8 +972,8 @@ async function adminListView() {
         const extra = [...new Set(inscriptions.flatMap((r) => Object.values(r.grups ?? {}).flatMap((g) => [g.mati, g.tarda])).filter(Boolean)), ...monitorCodes];
         codisList.replaceChildren(...[...new Set(extra)].map((c) => h('option', { value: c })));
       }
-      tableBox.replaceChildren(codisList, h('table', { class: 'grid' },
-        h('thead', {}, h('tr', {}, ['Participant', 'Tutor/a', 'Contacte', 'Setmanes', 'Casal', 'Total', 'Pagat', 'Pendent', 'Pagament', 'Contractació', 'Docs', 'Samarreta', 'Estat', ...(adminFilters.week ? ['Grup matí', 'Grup tarda'] : []), ''].map((t) => h('th', {}, t)))),
+      tableBox.replaceChildren(codisList, propostaBox, h('table', { class: 'grid' },
+        h('thead', {}, h('tr', {}, ['Participant', 'Tutor/a', 'Contacte', 'Setmanes', 'Casal', 'Total', 'Pagat', 'Pendent', 'Pagament', 'Contractació', 'Docs', 'Samarreta', 'Estat', ...(adminFilters.week ? ['Grup matí', 'Grup tarda', 'Avís de grup'] : []), ''].map((t) => h('th', {}, t)))),
         h('tbody', {}, inscriptions.map((r) => h('tr', { class: r.grup_o_amics ? 'row-grup' : '' },
           h('td', {}, h('strong', {}, `${r.infant_cognoms}, ${r.infant_nom}`),
             r.grup_o_amics ? h('div', { class: 'small' }, chip(r.amics ? `Amics (${r.amics})` : 'Grup', 'warn')) : null),
@@ -957,7 +987,7 @@ async function adminListView() {
           h('td', {}, r.docs_caducats.length ? chip(`⚠ Caducat: ${r.docs_caducats.map((k) => t(DOC_SHORT[k] ?? k)).join(', ')}`, 'bad') : r.docs_completa ? chip('Completa', 'ok') : chip('Incompleta', 'warn')),
           h('td', {}, r.samarreta_entregada ? chip('Entregada', 'ok') : chip('Pendent', 'grey')),
           h('td', {}, r.status === 'submitted' ? chip('Enviada', 'ok') : chip('Esborrany', 'grey')),
-          ...(adminFilters.week ? [gcell(r, 'mati'), gcell(r, 'tarda')] : []),
+          ...(adminFilters.week ? [gcell(r, 'mati'), gcell(r, 'tarda'), h('td', { class: 'small' }, r.avis_grup ? chip(r.avis_grup, 'bad') : '')] : []),
           h('td', {}, h('a', { class: 'btn small', href: `#/admin/i/${r.id}` }, 'Obre')))))));
     } catch (e) { toast(e.message, true); }
   }
@@ -967,7 +997,7 @@ async function adminListView() {
     years.map((y) => h('option', { value: String(y), selected: String(y) === adminFilters.temporada }, String(y))));
   const numFilter = (key, label) => h('label', { class: 'field' }, label, h('input', { type: 'number', min: '0', max: '2100', value: adminFilters[key], oninput: (e) => { adminFilters[key] = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } }));
   mount(layout(h('div', {},
-    h('div', { class: 'spread' }, h('h1', {}, 'Inscripcions'), h('div', { class: 'row tight' }, weekLink, weekPdfLink, exportLink)),
+    h('div', { class: 'spread' }, h('h1', {}, 'Inscripcions'), h('div', { class: 'row tight' }, weekLink, weekPdfLink, propostaBtn, exportLink)),
     h('div', { class: 'card' }, h('div', { class: 'filters' },
       h('label', { class: 'field' }, 'Cerca (nom, DNI, correu)', h('input', { type: 'text', value: adminFilters.q, oninput: (e) => { adminFilters.q = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } })),
       sel('week', 'Setmana', cat.weeks.map((w) => [w.id, w.label])),

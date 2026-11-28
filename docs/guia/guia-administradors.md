@@ -228,9 +228,27 @@ Filtreu per una **setmana** i apareixen els botons **Exporta la setmana (Excel)*
 - **Excel:** el llibre amb les pestanyes General, Acollida, un full per cada grup (amb el nom del monitor), Per edats, Menjador i Recompte. Les files de famílies amb grup o amics surten en groc.
 - **PDF:** el mateix contingut en horitzontal, per imprimir i repartir als monitors. Cada full comença en una pàgina nova i les files amb grup o amics surten ressaltades.
 
-Per omplir els fulls de grup, cal haver assignat els codis de grup a cada inscripció per setmana i haver configurat els monitors a **Tarifes i configuració** (apartat 9.4).
+Per omplir els fulls de grup, cal aplicar la proposta de grups (apartat 8.3) i assignar un monitor a cada codi a **Tarifes i configuració** (apartat 9.4).
 
-### 8.3 ZIP d'una inscripció
+### 8.3 Grups de cada setmana (proposta automàtica)
+
+Quan filtreu per una setmana, apareix el botó **Proposta de grups**. El sistema proposa els grups de cada torn (matí i tarda):
+
+- Cada grup té **com a màxim 6 infants** i tots són **de la mateixa edat**. Si hi ha 12 infants de 9 anys, es fan dos grups.
+- Els codis (per exemple `M09A` o `T09B`) els genera el sistema.
+- Si un tutor ha indicat un amic, el sistema intenta posar-lo al mateix grup.
+
+La proposta es mostra primer, sense canviar res. Reviseu-la i premeu **Aplica la proposta** per guardar-la. Aquest pas sobreescriu els codis de grup que hi hagi per a aquella setmana.
+
+**Avisos:** si un amic no pot anar al mateix grup (per exemple, perquè té una altra edat, un altre torn o el grup és ple), el sistema ho indica:
+
+- a la columna **Avís de grup** de la llista,
+- al full **AVISOS** de l'Excel i al PDF,
+- a la proposta.
+
+Aquests avisos serveixen per avisar els tutors que no podrà ser amb el seu amic.
+
+### 8.4 ZIP d'una inscripció
 
 Des de la fitxa, premeu **Descarrega ZIP**. Rep un fitxer comprimit amb les dades de la inscripció i tots els documents pujats. Serveix per guardar-ne una còpia o per enviar-la a qui calgui.
 

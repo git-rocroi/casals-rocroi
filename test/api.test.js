@@ -854,7 +854,7 @@ test('exportació setmanal: fulls per grup amb monitor, amics destacats i recomp
   const zf = path.join(tmp, 'setmana-test.xlsx');
   await fs.writeFile(zf, buf);
   const wb = execFileSync('unzip', ['-p', zf, 'xl/workbook.xml']).toString();
-  for (const name of ['GENERAL', 'ACOLLIDA', 'K02', 'PER EDATS', 'MENJADOR', 'RECOMPTE']) assert.match(wb, new RegExp(`name="${name}"`), `full ${name}`);
+  for (const name of ['GENERAL', 'ACOLLIDA', 'K02', 'PER EDATS', 'MENJADOR', 'RECOMPTE', 'AVISOS']) assert.match(wb, new RegExp(`name="${name}"`), `full ${name}`);
   const grup = execFileSync('unzip', ['-p', zf, 'xl/worksheets/sheet3.xml']).toString();
   assert.match(grup, /Monitor: LUCAS/, 'el full del grup mostra el monitor');
   assert.match(grup, /Ferran/, 'el participant apareix al full del grup');
@@ -868,4 +868,34 @@ test('exportació setmanal: fulls per grup amb monitor, amics destacats i recomp
   const pdf = await app.insc.weeklyExport({ week: 'w01' }, { K02: 'LUCAS' }, 'pdf');
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-', 'la versió PDF és un PDF vàlid');
   assert.match(pdf.toString('latin1'), /\/Count [1-9]/, 'el PDF té pàgines');
+});
+
+test('grups: proposta, aplicació dels codis i avisos a la llista per a una setmana', async () => {
+  const admin = { id: 'gr-admin', email: 'gradmin@test.cat', name: 'Admin', role: 'admin' };
+  const mk = async (nom, cognoms, naix, extra = {}) => {
+    const actor = { id: `gr-${nom}`, email: `gr-${nom.toLowerCase()}@test.cat`, name: nom, role: 'user' };
+    const { rec } = await app.insc.create(actor);
+    await app.insc.patch(rec.id, {
+      participant: { infant_nom: nom, infant_cognoms: cognoms, data_naixement: naix, ...extra },
+      calendar: { tipus_casal: 'MATÍ C.VELA', setmanes_mati: ['w02'] },
+    }, actor, '127.0.0.1');
+    return rec;
+  };
+  const ana = await mk('Ana', 'Grup', '2016-05-10', { vens_amb_amics: true, amics: [{ nom: 'Bea', cognoms: 'Grup' }, { nom: 'Dani', cognoms: 'Grup' }] });
+  const bea = await mk('Bea', 'Grup', '2016-03-01');
+  const dani = await mk('Dani', 'Grup', '2014-03-01'); // edat diferent: avís per a l'Ana
+
+  const prop = await app.insc.proposeGroupsFor({ week: 'w02' });
+  assert.ok(prop.grups.length >= 1, 'hi ha grups proposats');
+  assert.ok(prop.avisos.some((a) => a.id === ana.id && a.textos.join(' ').match(/Dani Grup té \d+ anys/)), 'avís per edat diferent');
+
+  const res = await app.insc.applyGroups({ week: 'w02' }, admin);
+  assert.ok(res.updated >= 3, 's\'han escrit els codis');
+  const rows = await app.insc.listAll({ week: 'w02' });
+  const rAna = rows.find((r) => r.id === ana.id);
+  const rBea = rows.find((r) => r.id === bea.id);
+  assert.ok(rAna.grups.w02.mati, 'l\'Ana té codi de grup assignat');
+  assert.equal(rAna.grups.w02.mati, rBea.grups.w02.mati, 'l\'Ana i la Bea (amigues, mateixa edat) són al mateix grup');
+  assert.match(rAna.avis_grup, /Dani Grup/, 'la llista mostra l\'avís d\'amic');
+  assert.equal(rBea.avis_grup, '', 'la Bea no té avisos');
 });

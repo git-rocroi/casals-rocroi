@@ -372,6 +372,15 @@ export function buildRoutes(d) {
     });
   });
 
+  add('GET', '/api/admin/grups/proposta', 'admin', async (ctx) => {
+    ctx.json(200, await insc.proposeGroupsFor(ctx.query));
+  });
+
+  add('POST', '/api/admin/grups/aplica', 'admin', async (ctx) => {
+    const body = await ctx.body();
+    ctx.json(200, await insc.applyGroups({ week: String(body.week ?? '') }, ctx.user));
+  });
+
   add('GET', '/api/admin/export-setmana.pdf', 'admin', async (ctx) => {
     const week = String(ctx.query.week ?? '');
     const buf = await insc.weeklyExport(ctx.query, parseMonitors(settings.current().org.grups_monitors), 'pdf');
