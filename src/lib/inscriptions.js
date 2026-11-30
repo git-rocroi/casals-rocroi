@@ -911,14 +911,14 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const gen = [...items].sort((a, b) => (gMati(a) || '~').localeCompare(gMati(b) || '~', 'ca') || byName(a, b));
     const genRows = gen.map((it) => [
       it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, it.rec.participant.data_naixement, it.s.edat, casal(it),
-      gMati(it), gTarda(it), bandOf(it.s.edat), sex(it), acollidaTxt(it), yn(dinar(it)), yn(tarda(it)),
+      gMati(it), gTarda(it), bandOf(it.s.edat), sex(it), acollidaTxt(it), ...DAYS.map(() => (mati(it) || tarda(it) ? 'Sí' : '')), yn(dinar(it)), yn(tarda(it)),
       yn(it.dec.psens.sap_nedar), yn(it.rec.logistics.pot_marxar_sol), adultsText(it.rec), grupOAmics(it.rec), obs(it), ...tutorCols(it),
     ]);
     sheets.push(sheetOf('GENERAL', `Setmana: ${wl} · Tots els participants (${items.length})`,
-      ['Nom', 'Cognoms', 'Data naixement', 'Edat', 'Casal origen', 'Grup matí', 'Grup tarda', "Franja d'edat", 'Sexe', 'Acollida',
+      ['Nom', 'Cognoms', 'Data naixement', 'Edat', 'Casal origen', 'Grup matí', 'Grup tarda', "Franja d'edat", 'Sexe', 'Acollida', ...DAYS,
         'Menjador', 'Tarda', 'Sap nedar?', 'Pot sortir sol?', 'Responsable / recollida', 'Vens amb grup o amics', 'Observacions',
         'Nom tutor', 'Cognoms tutor', 'Telèfon 1', 'Telèfon 2', 'Correu electrònic'],
-      genRows, gen.map((it, i) => (hl(it) ? i : -1)).filter((i) => i >= 0), [14, 20, 13, 7, 14, 11, 11, 13, 9, 10, 10, 9, 10, 11, 40, 40, 30, 16, 18, 16, 16, 28]));
+      genRows, gen.map((it, i) => (hl(it) ? i : -1)).filter((i) => i >= 0), [14, 20, 13, 7, 14, 11, 11, 13, 9, 10, 6, 6, 6, 6, 6, 10, 9, 10, 11, 40, 40, 30, 16, 18, 16, 16, 28]));
 
     // ACOLLIDA
     const acol = items.filter(acollida).sort(byName);

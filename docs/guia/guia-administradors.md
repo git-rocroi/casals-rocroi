@@ -225,7 +225,7 @@ Només s'exporten les inscripcions que es veuen amb els filtres actius.
 
 Filtreu per una **setmana** i apareixen els botons **Exporta la setmana (Excel)** i **Exporta la setmana (PDF)**.
 
-- **Excel:** el llibre amb les pestanyes General, Acollida, un full per cada grup (amb el nom del monitor), Per edats, Menjador i Recompte. Les files de famílies amb grup o amics surten en groc.
+- **Excel:** el llibre amb les pestanyes General (amb les columnes de dilluns a divendres per passar llista), Acollida, un full per cada grup (amb el nom del monitor), Per edats, Menjador i Recompte. Les files de famílies amb grup o amics surten en groc.
 - **PDF:** el mateix contingut en horitzontal, per imprimir i repartir als monitors. Cada full comença en una pàgina nova i les files amb grup o amics surten ressaltades.
 
 Per omplir els fulls de grup, cal aplicar la proposta de grups (apartat 8.3) i assignar un monitor a cada codi a **Tarifes i configuració** (apartat 9.4).
