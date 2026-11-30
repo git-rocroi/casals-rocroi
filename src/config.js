@@ -49,7 +49,7 @@ export function loadConfig(overrides = {}) {
       starttls: env.SMTP_STARTTLS !== 'false',
       user: env.SMTP_USER || '',
       pass: env.SMTP_PASS || '',
-      from: env.MAIL_FROM || (env.SMTP_USER ? `Casals RocRoi <${env.SMTP_USER}>` : 'Casals RocRoi <no-reply@localhost>'),
+      from: env.MAIL_FROM || '', // buit = el remitent el decideix el panell o el SMTP_USER
       rejectUnauthorized: env.SMTP_TLS_REJECT_UNAUTHORIZED !== 'false',
     },
     resetMinutes: Number(env.RESET_TOKEN_MINUTES || 60),

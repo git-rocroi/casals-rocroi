@@ -50,7 +50,14 @@ export function createMailer(config, getOverride = () => null) {
   const effective = () => {
     const o = getOverride();
     const base = o ? { ...config.smtp, ...o } : config.smtp;
-    return { ...base, from: base.from || config.smtp.from };
+    const from = config.smtp.from || base.from || (base.user ? `Casals RocRoi <${base.user}>` : 'Casals RocRoi <no-reply@localhost>');
+    return { ...base, from };
+  };
+  /** Adreça de correu del remitent (sense el nom), per mostrar-la com a contacte als missatges. */
+  const fromAddress = () => {
+    const f = effective().from;
+    const m = /<([^>]+)>/.exec(f);
+    return (m ? m[1] : f).trim();
   };
   const isConfigured = () => !!effective().host;
   const devLogOn = () => !isConfigured() && /^https?:\/\/(localhost|127\.0\.0\.1)/.test(config.publicUrl);
@@ -124,6 +131,7 @@ export function createMailer(config, getOverride = () => null) {
     get configured() {
       return isConfigured();
     },
+    fromAddress,
     /** Retorna true si s'ha lliurat al servidor SMTP (o s'ha registrat en mode desenvolupament). No llança: registra l'error. */
     async send(msg) {
       const c = effective();

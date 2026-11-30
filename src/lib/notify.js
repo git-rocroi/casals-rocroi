@@ -36,7 +36,7 @@ export function createNotifier({ insc, catalog, settings, mailer, today }) {
       setmanes: weeksOf(row.setmanes).map((w) => w.label).join(', '),
       inici: fmtDay(start),
       portar: org.llista_portar || '',
-      contacte: org.email || 'casal@rocroi.com',
+      contacte: org.email || mailer.fromAddress(),
     };
     const lang = row.lang ?? 'ca';
     vars.portar = tr(org, 'llista_portar', lang) || org.llista_portar || '';
