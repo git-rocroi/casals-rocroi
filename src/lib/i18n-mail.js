@@ -27,3 +27,60 @@ export function resetMail(lang, { name, minutes, link }) {
 export function changedMail(lang) {
   return CHANGED[lang] ?? CHANGED.ca;
 }
+
+// Avís de baixa de dies (s'envia en confirmar una baixa; la devolució es gestiona després).
+const fmtD = (iso) => iso.split('-').reverse().join('/');
+const eur = (n) => `${Number(n ?? 0).toFixed(2).replace('.', ',')} €`;
+const BAIXA = {
+  ca: {
+    subject: 'Baixa registrada · Casals RocRoi', hi: 'Hola',
+    intro: (c) => `Us informem que s'ha registrat la baixa de ${c} en els dies següents:`,
+    line: (d) => `- ${fmtD(d.date)}: es retorna el ${d.pct}% (${eur(d.refund)})`,
+    total: (r, p) => `Import a retornar: ${eur(r)}. Penalització aplicada: ${eur(p)}.`,
+    motiu: (m) => `Motiu: ${m}.`,
+    pendent: 'La devolució està en procés de gestió i us la farem arribar.',
+    dubtes: (c) => `Si teniu qualsevol dubte, escriviu-nos a ${c}.`,
+    sign: 'Casals RocRoi',
+  },
+  es: {
+    subject: 'Baja registrada · Campamentos RocRoi', hi: 'Hola',
+    intro: (c) => `Le informamos de que se ha registrado la baja de ${c} en los siguientes días:`,
+    line: (d) => `- ${fmtD(d.date)}: se devuelve el ${d.pct}% (${eur(d.refund)})`,
+    total: (r, p) => `Importe a devolver: ${eur(r)}. Penalización aplicada: ${eur(p)}.`,
+    motiu: (m) => `Motivo: ${m}.`,
+    pendent: 'La devolución está en proceso de gestión y se la haremos llegar.',
+    dubtes: (c) => `Si tiene cualquier duda, escríbanos a ${c}.`,
+    sign: 'Campamentos RocRoi',
+  },
+  fr: {
+    subject: 'Désistement enregistré · Colonies RocRoi', hi: 'Bonjour',
+    intro: (c) => `Nous vous informons que le désistement de ${c} a été enregistré pour les jours suivants :`,
+    line: (d) => `- ${fmtD(d.date)} : remboursement de ${d.pct} % (${eur(d.refund)})`,
+    total: (r, p) => `Montant à rembourser : ${eur(r)}. Pénalité appliquée : ${eur(p)}.`,
+    motiu: (m) => `Motif : ${m}.`,
+    pendent: 'Le remboursement est en cours de traitement et vous sera transmis.',
+    dubtes: (c) => `Pour toute question, écrivez-nous à ${c}.`,
+    sign: 'Colonies RocRoi',
+  },
+  en: {
+    subject: 'Withdrawal recorded · RocRoi Summer Camps', hi: 'Hello',
+    intro: (c) => `We would like to inform you that the withdrawal of ${c} has been recorded for the following days:`,
+    line: (d) => `- ${fmtD(d.date)}: ${d.pct}% refund (${eur(d.refund)})`,
+    total: (r, p) => `Amount to refund: ${eur(r)}. Penalty applied: ${eur(p)}.`,
+    motiu: (m) => `Reason: ${m}.`,
+    pendent: 'The refund is being processed and will be sent to you.',
+    dubtes: (c) => `If you have any questions, write to us at ${c}.`,
+    sign: 'RocRoi Summer Camps',
+  },
+};
+
+/** dies: [{ date, pct, refund }]; refund/penalty: totals en euros. */
+export function baixaMail(lang, { name, child, dies, refund, penalty, motiu, contacte }) {
+  const L = BAIXA[lang] ?? BAIXA.ca;
+  const parts = [`${L.hi}${name ? ' ' + name : ''},`, L.intro(child || ''), dies.map(L.line).join('\n'), L.total(refund, penalty)];
+  if (motiu) parts.push(L.motiu(motiu));
+  if (refund > 0) parts.push(L.pendent);
+  if (contacte) parts.push(L.dubtes(contacte));
+  parts.push(L.sign);
+  return { subject: L.subject, text: parts.join('\n\n').replace('\n\n- ', '\n- ').replace(/\n\n(- )/g, '\n$1') };
+}

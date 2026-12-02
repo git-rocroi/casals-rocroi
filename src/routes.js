@@ -1,4 +1,4 @@
-import { pickLang, resetMail, changedMail } from './lib/i18n-mail.js';
+import { pickLang, resetMail, changedMail, baixaMail } from './lib/i18n-mail.js';
 import { HttpError, notFound, cookieString, readBody } from './lib/http.js';
 import { hashPassword, verifyPassword, randomToken } from './lib/crypto.js';
 import { normEmail } from './lib/accounts.js';
@@ -280,7 +280,23 @@ export function buildRoutes(d) {
   add('POST', '/api/inscriptions/:id/baixes', 'user', async (ctx) => {
     const body = await ctx.body();
     const r = await insc.cancelDays(ctx.params.id, body, actorOf(ctx));
-    if (body?.dry !== true) await act(ctx, 'inscription.baixa', { inscription_id: ctx.params.id, dates: body?.dates, tipus: body?.tipus });
+    if (body?.dry !== true) {
+      await act(ctx, 'inscription.baixa', { inscription_id: ctx.params.id, dates: body?.dates, tipus: body?.tipus });
+      // avís a la família (no s'espera l'enviament; si falla, queda registrat al servidor)
+      if (body?.avis !== false && r.mail?.to && r.added?.length) {
+        const org = settings.current().org;
+        const refund = Math.round(r.added.reduce((s, b) => s + b.refund, 0) * 100) / 100;
+        const penalty = Math.round(r.added.reduce((s, b) => s + b.penalty, 0) * 100) / 100;
+        mailer.send({
+          to: r.mail.to,
+          ...baixaMail(pickLang(r.mail.lang), {
+            name: r.mail.name, child: r.mail.child, dies: r.added, refund, penalty,
+            motiu: r.added[0]?.motiu, contacte: org.email || mailer.fromAddress(),
+          }),
+        });
+      }
+    }
+    delete r.mail;
     ctx.json(200, r);
   });
   add('DELETE', '/api/inscriptions/:id/baixes/:date', 'user', async (ctx) => {

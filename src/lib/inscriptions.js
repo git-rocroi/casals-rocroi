@@ -820,7 +820,14 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       const nous = buildBaixes(rec, dates, tipus, motiu, actor);
       rec.baixes = [...(rec.baixes ?? []), ...nous];
       return { added: nous, rec, dec };
-    }).then(({ added, rec, dec }) => ({ added, inscription: toApi(rec, dec, actor) }));
+    }).then(({ added, rec, dec }) => ({
+      added,
+      inscription: toApi(rec, dec, actor),
+      mail: {
+        to: rec.tutor.email, lang: rec.lang ?? 'ca', name: rec.tutor.tutor_nom,
+        child: [rec.participant.infant_nom, rec.participant.infant_cognoms].filter(Boolean).join(' '),
+      },
+    }));
   }
 
   async function removeBaixa(id, date, actor) {

@@ -1099,10 +1099,11 @@ async function adminDetailView(id) {
     const taula = (rows) => h('table', { class: 'grid' },
       h('thead', {}, h('tr', {}, ['Dia', 'Retorn', 'Casal', 'Dinar', 'Es retorna', 'Es deu'].map((x) => h('th', {}, x)))),
       h('tbody', {}, rows.map((r) => h('tr', {}, h('td', {}, fmtDate(r.date)), h('td', {}, `${r.pct}%`), h('td', {}, eur2(r.casal)), h('td', {}, eur2(r.dinar)), h('td', {}, eur2(r.refund)), h('td', {}, eur2(r.penalty))))));
+    const avis = h('input', { type: 'checkbox', checked: true });
     const send = async (dry) => {
       if (!picked.size) return toast('Tria almenys un dia', true);
       try {
-        const r = await api('POST', `/api/inscriptions/${c.id}/baixes`, { dates: [...picked], tipus, motiu: motiu.value, dry });
+        const r = await api('POST', `/api/inscriptions/${c.id}/baixes`, { dates: [...picked], tipus, motiu: motiu.value, dry, avis: avis.checked });
         if (dry) {
           const tot = r.preview.reduce((s, x) => s + x.refund, 0);
           out.replaceChildren(taula(r.preview), h('p', {}, h('strong', {}, `Es retornaria: ${eur2(tot)}`), ' — la resta es deu com a penalització.'));
@@ -1124,6 +1125,7 @@ async function adminDetailView(id) {
       h('div', { class: 'row' }, h('label', { class: 'field' }, 'Tipus', h('select', { onchange: (e) => (tipus = e.target.value) },
         h('option', { value: 'antelacio' }, 'Anul·lació (regla d\'antelació)'), h('option', { value: 'medica' }, 'Baixa mèdica amb certificat'))), motiu),
       llista,
+      h('label', { class: 'row tight' }, avis, ' Envia un avís per correu a la família en confirmar (en l\'idioma de la família)'),
       h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => send(true) }, 'Calcula la devolució'), h('button', { type: 'button', class: 'accent', onclick: () => send(false) }, 'Confirma la baixa')),
       out,
       h('h3', {}, 'Baixes registrades'), registrades);
