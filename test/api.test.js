@@ -914,6 +914,7 @@ test('exportació setmanal: fulls per grup amb monitor, amics destacats i recomp
     logistics: { acollida_dies: ['DLL', 'DX'] },
   }, actor, '127.0.0.1');
   await app.insc.patch(rec.id, { admin: { grups: { w01: { mati: 'K02', tarda: '' } } } }, admin, '127.0.0.1');
+  await app.insc.cancelDays(rec.id, { dates: ['2026-06-22'], tipus: 'antelacio' }, admin); // dilluns de w01: baixa d'un dia
 
   const buf = await app.insc.weeklyExport({ week: 'w01' }, { K02: 'LUCAS' });
   const zf = path.join(tmp, 'setmana-test.xlsx');
@@ -928,6 +929,7 @@ test('exportació setmanal: fulls per grup amb monitor, amics destacats i recomp
   assert.equal(row.grup_o_amics, true, 'la llista marca la fila per ressaltar-la');
   const general = execFileSync('unzip', ['-p', zf, 'xl/worksheets/sheet1.xml']).toString();
   assert.match(general, /DLL, DX/, 'el General mostra els dies d\'acollida marcats');
+  assert.match(general, /BAIXA/, 'el dia de baixa apareix marcat a l\'exportació');
   const acol = execFileSync('unzip', ['-p', zf, 'xl/worksheets/sheet2.xml']).toString();
   assert.match(acol, /Ferran/, 'l\'acollida inclou el participant amb dies marcats');
   const pdf = await app.insc.weeklyExport({ week: 'w01' }, { K02: 'LUCAS' }, 'pdf');

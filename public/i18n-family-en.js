@@ -1,5 +1,12 @@
 // English translation (families). Key = Catalan text as it appears in the code.
 export const EN = {
+    "Baixes de dies": "Days withdrawn",
+    "Penalització": "Penalty",
+    "Import a retornar": "Amount to refund",
+    "Dia": "Day",
+    "Retorn": "Refund",
+    "Es retorna": "Refunded",
+    "Es deu": "Owed",
     "És germà o germana dels altres participants de la teva família?": "Is this child a brother or sister of the other participants in your family?",
     "Cosins o grups d'amics no compten.": "Cousins or groups of friends don't count.",
     "Cal respondre Sí o No": "Please answer Yes or No",

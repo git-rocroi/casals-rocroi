@@ -1,5 +1,12 @@
 // Traduction française (familles). Clé = texte catalan tel qu'il apparaît dans le code.
 export const FR = {
+    "Baixes de dies": "Désistements par jour",
+    "Penalització": "Pénalité",
+    "Import a retornar": "Montant à rembourser",
+    "Dia": "Jour",
+    "Retorn": "Remboursement",
+    "Es retorna": "Remboursé",
+    "Es deu": "Dû",
     "És germà o germana dels altres participants de la teva família?": "Est-il ou elle le frère ou la sœur des autres participants de votre famille ?",
     "Cosins o grups d'amics no compten.": "Les cousins ou les groupes d'amis ne comptent pas.",
     "Cal respondre Sí o No": "Veuillez répondre Oui ou Non",

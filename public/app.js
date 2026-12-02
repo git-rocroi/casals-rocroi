@@ -335,6 +335,12 @@ function econContent(e) {
       row(t('Total'), e.valor_total, 'total'), row(t('Pagat'), e.imports_pagats), row(t('Pendent de pagament'), e.pendent_de_pagament, 'pend')),
     e.tarifa_label ? h('div', { class: 'muted small' }, `Tarifa aplicada: ${e.tarifa_label}`, e.congelat ? t(' (fixada en acceptar el pressupost)') : e.tarifa_until ? ` (fins al ${fmtDate(e.tarifa_until)})` : '', e.tarifa_manual ? t(' · assignada per l\'organització') : '') : null,
     e.tarifes_pendents ? h('div', { class: 'note' }, t('Hi ha setmanes o tipus de casal sense tarifa configurada (p. ex. Summer Camp): l\'import mostrat no els inclou. L\'organització els haurà de confirmar.')) : null,
+    e.baixes?.dies ? h('div', { class: 'note info' },
+      h('strong', {}, `${t('Baixes de dies')} (${e.baixes.dies})`),
+      h('div', { class: 'small' }, `${t('Penalització')}: ${fmtEur(e.baixes.penalitzacio)}`, e.retornable ? ` · ${t('Import a retornar')}: ${fmtEur(e.retornable)}` : ''),
+      h('table', { class: 'grid' },
+        h('thead', {}, h('tr', {}, [t('Dia'), t('Retorn'), t('Es retorna'), t('Es deu')].map((x) => h('th', {}, x)))),
+        h('tbody', {}, (e.baixes.detall ?? []).map((b) => h('tr', {}, h('td', {}, fmtDate(b.date)), h('td', {}, `${b.pct}%`), h('td', { class: 'num' }, fmtEur(b.refund)), h('td', { class: 'num' }, fmtEur(b.penalty))))))) : null,
   ];
 }
 function econBox(ctx) {
@@ -1009,6 +1015,19 @@ async function adminListView() {
       }
       tableBox.replaceChildren(codisList, propostaBox, h('table', { class: 'grid' },
         h('thead', {}, h('tr', {}, ['Participant', 'Tutor/a', 'Contacte', 'Setmanes', 'Casal', 'Total', 'Pagat', 'Pendent', 'Pagament', 'Contractació', 'Docs', 'Samarreta', 'Estat', ...(adminFilters.week ? ['Grup matí', 'Grup tarda', 'Avís de grup'] : []), ''].map((t) => h('th', {}, t)))),
+        h('tfoot', {}, (() => {
+          const sum = (f) => inscriptions.reduce((s, r) => s + (f(r) || 0), 0);
+          const n = inscriptions.length;
+          const enviades = inscriptions.filter((r) => r.status === 'submitted').length;
+          const incompletes = inscriptions.filter((r) => !r.docs_completa).length;
+          const entregades = inscriptions.filter((r) => r.samarreta_entregada).length;
+          const diesB = sum((r) => r.dies_baixa);
+          const cells = [`${n} inscripcions`, '', '', '', '', fmtEur(sum((r) => r.valor_total)), fmtEur(sum((r) => r.imports_pagats)),
+            fmtEur(sum((r) => Math.max(0, r.pendent_de_pagament))), sum((r) => r.retornable) ? `Retornable ${fmtEur(sum((r) => r.retornable))}` : '',
+            diesB ? `${diesB} dies de baixa` : '', `${incompletes} amb docs pendents`, `${entregades} samarretes`, `${enviades} enviades`];
+          return h('tr', { class: 'totals' }, cells.map((c, i) => h('td', { class: [5, 6, 7].includes(i) ? 'num' : 'small' }, i === 0 ? h('strong', {}, c) : c)),
+            ...(adminFilters.week ? [h('td', {}), h('td', {}), h('td', {})] : []), h('td', {}));
+        })()),
         h('tbody', {}, inscriptions.map((r) => h('tr', { class: r.grup_o_amics ? 'row-grup' : '' },
           h('td', {}, h('strong', {}, `${r.infant_cognoms}, ${r.infant_nom}`),
             r.grup_o_amics ? h('div', { class: 'small' }, chip(r.amics ? `Amics (${r.amics})` : 'Grup', 'warn')) : null),

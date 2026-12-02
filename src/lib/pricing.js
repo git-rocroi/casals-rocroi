@@ -207,6 +207,9 @@ export function computeEconomy(rec, catalog, refDate, rank = -1) {
     congelat: !!frozen,
     tarifes_pendents: !!g.tarifes_pendents,
     lines: g.lines ?? [],
-    baixes: { dies: bx.length, casal: eur(bCasal), dinar: eur(bDinar), penalitzacio: eur(bPen), retornable_previst: eur(bRet) },
+    baixes: {
+      dies: bx.length, casal: eur(bCasal), dinar: eur(bDinar), penalitzacio: eur(bPen), retornable_previst: eur(bRet),
+      detall: bx.map((b) => ({ date: b.date, tipus: b.tipus, pct: b.pct, refund: b.refund, penalty: b.penalty })),
+    },
   };
 }

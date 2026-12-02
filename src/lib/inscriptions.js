@@ -332,6 +332,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       valor_total: eco.valor_total,
       imports_pagats: eco.imports_pagats,
       pendent_de_pagament: eco.pendent_de_pagament,
+      retornable: eco.retornable ?? 0,
+      dies_baixa: eco.baixes?.dies ?? 0,
       tarifes_pendents: eco.tarifes_pendents,
       contract_status: contractStatus(rec, eco),
       num_pressupost: acceptedQuote(rec)?.number ?? rec.contract?.quotes?.filter((q) => q.status === 'emes').at(-1)?.number ?? '',
@@ -1050,6 +1052,10 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const items = await exportItems(filters);
     const wl = weekLabel(week);
     const DAYS = ['DLL', 'DM', 'DX', 'DJ', 'DV'];
+    const wkInfo = catalog.weeks.find((w) => w.id === week);
+    // dia de baixa: la columna del dia mostra BAIXA en lloc de Sí
+    const baixa = (it, i) => !!wkInfo && (it.rec.baixes ?? []).some((b) => b.date === addDays(wkInfo.start, i));
+    const diaTxt = (it, i, on) => (baixa(it, i) ? 'BAIXA' : on ? 'Sí' : '');
     const mati = (it) => it.rec.calendar.setmanes_mati.includes(week);
     const tarda = (it) => it.rec.calendar.setmanes_tarda.includes(week);
     const dinar = (it) => it.rec.calendar.dinar_setmanes_completes.includes(week);
@@ -1077,7 +1083,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const gen = [...items].sort((a, b) => (gMati(a) || '~').localeCompare(gMati(b) || '~', 'ca') || byName(a, b));
     const genRows = gen.map((it) => [
       it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, it.rec.participant.data_naixement, it.s.edat, casal(it),
-      gMati(it), gTarda(it), bandOf(it.s.edat), sex(it), acollidaTxt(it), ...DAYS.map(() => (mati(it) || tarda(it) ? 'Sí' : '')), yn(dinar(it)), yn(tarda(it)),
+      gMati(it), gTarda(it), bandOf(it.s.edat), sex(it), acollidaTxt(it), ...DAYS.map((_, i) => diaTxt(it, i, mati(it) || tarda(it))), yn(dinar(it)), yn(tarda(it)),
       yn(it.dec.psens.sap_nedar), yn(it.rec.logistics.pot_marxar_sol), adultsText(it.rec), grupOAmics(it.rec), obs(it), ...tutorCols(it),
     ]);
     sheets.push(sheetOf('GENERAL', `Setmana: ${wl} · Tots els participants (${items.length})`,
@@ -1103,7 +1109,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
         ['Nom', 'Cognoms', 'Data naixement', 'Edat', 'Casal origen', 'Acollida', ...DAYS, 'Menjador', 'Tarda', 'Sap nedar?', 'Pot sortir sol?',
           'Responsable / recollida', 'Vens amb grup o amics', 'Observacions', 'Telèfon 1', 'Telèfon 2'],
         members.map((it) => [it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, it.rec.participant.data_naixement, it.s.edat,
-          casal(it), acollidaTxt(it), ...DAYS.map(() => ((gMati(it) === code && mati(it)) || (gTarda(it) === code && tarda(it)) ? 'Sí' : '')),
+          casal(it), acollidaTxt(it), ...DAYS.map((_, i) => diaTxt(it, i, (gMati(it) === code && mati(it)) || (gTarda(it) === code && tarda(it)))),
           yn(dinar(it)), yn(tarda(it)), yn(it.dec.psens.sap_nedar), yn(it.rec.logistics.pot_marxar_sol), adultsText(it.rec), grupOAmics(it.rec),
           obs(it), it.rec.tutor.telefon_1, it.rec.tutor.telefon_2]),
         members.map((it, i) => (hl(it) ? i : -1)).filter((i) => i >= 0), [14, 20, 13, 7, 14, 10, 6, 6, 6, 6, 6, 10, 9, 40, 40, 30, 16, 16]));
@@ -1131,7 +1137,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const men = items.filter(dinar).sort((a, b) => (gMati(a) || '~').localeCompare(gMati(b) || '~', 'ca') || byName(a, b));
     sheets.push(sheetOf('MENJADOR', `Menjador · ${wl} (${men.length} ${men.length === 1 ? 'infant' : 'infants'} amb dinar de setmana completa)`,
       ['Nom', 'Cognoms', 'Grup matí', ...DAYS, 'Tarda', 'Responsable / recollida', 'Observacions (malalties i al·lèrgies)', 'Nom tutor', 'Telèfon 1'],
-      men.map((it) => [it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, gMati(it), ...DAYS.map(() => 'Sí'), yn(tarda(it)),
+      men.map((it) => [it.rec.participant.infant_nom, it.rec.participant.infant_cognoms, gMati(it), ...DAYS.map((_, i) => (baixa(it, i) ? 'BAIXA' : 'Sí')), yn(tarda(it)),
         adultsText(it.rec), obs(it), it.rec.tutor.tutor_nom, it.rec.tutor.telefon_1]),
       men.map((it, i) => (obs(it) ? i : -1)).filter((i) => i >= 0), [14, 20, 11, 6, 6, 6, 6, 6, 9, 40, 40, 16, 16]));
 

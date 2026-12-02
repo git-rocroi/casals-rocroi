@@ -2,6 +2,13 @@
 // Clau = text en català tal com apareix al codi. L'administració no es tradueix (sempre català).
 export const FAMILY = {
   es: {
+    "Baixes de dies": "Bajas por días",
+    "Penalització": "Penalización",
+    "Import a retornar": "Importe a devolver",
+    "Dia": "Día",
+    "Retorn": "Devolución",
+    "Es retorna": "Se devuelve",
+    "Es deu": "Se debe",
     "És germà o germana dels altres participants de la teva família?": "¿Es hermano o hermana de los otros participantes de tu familia?",
     "Cosins o grups d'amics no compten.": "Los primos o los grupos de amigos no cuentan.",
     "Cal respondre Sí o No": "Debes responder Sí o No",
