@@ -1,5 +1,9 @@
 // Traduction française (familles). Clé = texte catalan tel qu'il apparaît dans le code.
 export const FR = {
+    "És germà o germana dels altres participants de la teva família?": "Est-il ou elle le frère ou la sœur des autres participants de votre famille ?",
+    "Cosins o grups d'amics no compten.": "Les cousins ou les groupes d'amis ne comptent pas.",
+    "Cal respondre Sí o No": "Veuillez répondre Oui ou Non",
+    "Crea la inscripció": "Créer l'inscription",
     "Si hi ha més d'un germà o germana participant al campus, el segon i següents tenen un 10% de descompte sobre el preu del casal (als dinars no s'aplica).": "S'il y a plus d'un frère ou d'une sœur participant au camp, le deuxième et les suivants bénéficient d'une réduction de 10 % sur le prix du camp (non applicable aux repas).",
     "Sí": "Oui",
     "No": "Non",

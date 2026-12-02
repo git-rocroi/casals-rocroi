@@ -1,5 +1,9 @@
 // English translation (families). Key = Catalan text as it appears in the code.
 export const EN = {
+    "És germà o germana dels altres participants de la teva família?": "Is this child a brother or sister of the other participants in your family?",
+    "Cosins o grups d'amics no compten.": "Cousins or groups of friends don't count.",
+    "Cal respondre Sí o No": "Please answer Yes or No",
+    "Crea la inscripció": "Create the registration",
     "Si hi ha més d'un germà o germana participant al campus, el segon i següents tenen un 10% de descompte sobre el preu del casal (als dinars no s'aplica).": "If there is more than one sibling taking part in the camp, the second and following ones get a 10% discount on the camp price (it does not apply to meals).",
     "Sí": "Yes",
     "No": "No",

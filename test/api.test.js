@@ -330,20 +330,24 @@ test('descompte monoparental: només amb el document validat per l\'admin; overr
   assert.equal(ov.dte_origen, 'admin');
 });
 
-test('germans al campus: detecció automàtica de la mateixa família; el primer no té descompte, el segon sí', async () => {
+test('germans al campus: només els confirmats com a germans; cosins no tenen descompte; la monoparental s\'hereta', async () => {
   const t = await newTutor('germans@test.cat');
   const a = (await t.call('POST', '/api/inscriptions', { es_familia_monoparental: false })).data.inscription.id;
-  const b = (await t.call('POST', '/api/inscriptions', { es_familia_monoparental: false })).data.inscription.id;
-  await t.call('PATCH', `/api/inscriptions/${a}`, validForm());
-  await t.call('PATCH', `/api/inscriptions/${b}`, { ...validForm(), participant: { ...validForm().participant, infant_nom: 'Marta' } });
-  const ea = (await t.call('GET', `/api/inscriptions/${a}`)).data.inscription.economy;
-  const eb = (await t.call('GET', `/api/inscriptions/${b}`)).data.inscription.economy;
-  assert.equal(ea.dte_percentatge, 0);
-  assert.equal(eb.dte_percentatge, 10);
-  assert.equal(eb.dte_origen, 'germans');
-  // si el segon es dona de baixa, el primer torna a no tenir descompte
+  const b = (await t.call('POST', '/api/inscriptions', { es_germa: true })).data.inscription.id;
+  const c = (await t.call('POST', '/api/inscriptions', { es_germa: false })).data.inscription.id;
+  // la resposta de monoparental s'hereta de la inscripció anterior
+  assert.equal((await t.call('GET', `/api/inscriptions/${b}`)).data.inscription.es_familia_monoparental, false);
+  for (const [id, nom] of [[a, 'Pau'], [b, 'Marta'], [c, 'Lluc']])
+    await t.call('PATCH', `/api/inscriptions/${id}`, { ...validForm(), participant: { ...validForm().participant, infant_nom: nom } });
+  const eco = async (id) => (await t.call('GET', `/api/inscriptions/${id}`)).data.inscription.economy;
+  assert.equal((await eco(a)).dte_percentatge, 0);
+  assert.equal((await eco(b)).dte_percentatge, 10);
+  assert.equal((await eco(b)).dte_origen, 'germans');
+  assert.equal((await eco(c)).dte_percentatge, 0, 'un cosin o grup d\'amics no té descompte');
+  // si el germà es dona de baixa, ja no hi ha descompte per als altres
   await t.call('DELETE', `/api/inscriptions/${b}`);
-  assert.equal((await t.call('GET', `/api/inscriptions/${a}`)).data.inscription.economy.dte_percentatge, 0);
+  assert.equal((await eco(a)).dte_percentatge, 0);
+  assert.equal((await eco(c)).dte_percentatge, 0);
 });
 
 test('admin: llista amb filtres, cerca per DNI, CSV (BOM, ; i antiinjecció) i ZIP vàlid', async () => {

@@ -66,8 +66,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   const touch = (id) => { for (const s of builds) s.add(id); };
 
   // ---------- germans al campus: posició dels germans que compleixen condicions ----------
-  // Compten els infants de la mateixa família que facin matí+dinar o matí+tarda en alguna setmana.
-  // El primer (per data d'inscripció) no té descompte; el segon i següents sí.
+  // Compten els infants de la mateixa família que facin matí+dinar o matí+tarda en alguna setmana
+  // i que el tutor hagi confirmat que són germans (es_germa). El primer no té descompte; el segon i següents sí.
   let ranks = new Map(); // id -> posició (0, 1, ...); absent = no aplica
   const germansElegible = (rec) => {
     const c = rec.calendar ?? {};
@@ -84,7 +84,9 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const m = new Map();
     for (const list of groups.values()) {
       list.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
-      list.forEach((rec, i) => m.set(rec.id, i));
+      // el primer infant eleg ible de la família és l'ancoratge; després només compten els marcats com a germans
+      const members = list.filter((rec, i) => i === 0 || rec.es_germa === true);
+      members.forEach((rec, i) => m.set(rec.id, i));
     }
     return m;
   }
@@ -340,12 +342,15 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     const form = emptyForm();
-    // família monoparental: es pregunta en afegir cada participant (el sistema n'agafa la resposta aquí)
-    if (typeof body?.es_familia_monoparental === 'boolean') form.es_familia_monoparental = body.es_familia_monoparental;
+    const bool = (v) => (typeof v === 'boolean' ? v : null);
     // prefill: dades del tutor de l'última inscripció del mateix compte (germans)
-    const prev = (await Promise.all((await listFiles(user.id)).map((f) => store.readJSON(f, null))))
+    const previs = (await Promise.all((await listFiles(user.id)).map((f) => store.readJSON(f, null))))
       .filter(Boolean)
-      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const prev = previs[0];
+    // família monoparental: només es pregunta la primera vegada; després es reutilitza la resposta
+    form.es_familia_monoparental = bool(body?.es_familia_monoparental)
+      ?? previs.find((r) => typeof r.es_familia_monoparental === 'boolean')?.es_familia_monoparental ?? null;
     form.tutor = { ...form.tutor, ...(prev?.tutor ?? {}) };
     form.tutor.email = user.email;
     if (!form.tutor.tutor_nom && user.name) form.tutor.tutor_nom = user.name;
@@ -353,7 +358,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const rec = {
       id, user_id: user.id, status: 'draft', created_at: now, updated_at: now, submitted_at: null, season_year: catalog.year,
       tutor: form.tutor, consents: {}, participant: {}, logistics: {}, calendar: form.calendar,
-      es_familia_monoparental: null, docs: {}, contract: newContract(),
+      es_familia_monoparental: null, es_germa: bool(body?.es_germa), docs: {}, contract: newContract(),
       admin: { control_samarretes_entregades: false, talla_verificada: '', notes: '', dte_override: null, tier_override: '' },
     };
     const dec = emptyDec();

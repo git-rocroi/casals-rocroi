@@ -2,6 +2,10 @@
 // Clau = text en català tal com apareix al codi. L'administració no es tradueix (sempre català).
 export const FAMILY = {
   es: {
+    "És germà o germana dels altres participants de la teva família?": "¿Es hermano o hermana de los otros participantes de tu familia?",
+    "Cosins o grups d'amics no compten.": "Los primos o los grupos de amigos no cuentan.",
+    "Cal respondre Sí o No": "Debes responder Sí o No",
+    "Crea la inscripció": "Crear la inscripción",
     "Si hi ha més d'un germà o germana participant al campus, el segon i següents tenen un 10% de descompte sobre el preu del casal (als dinars no s'aplica).": "Si hay más de un hermano o hermana participando en el campamento, el segundo y siguientes tienen un 10% de descuento sobre el precio del campamento (no se aplica a las comidas).",
     "Sí": "Sí",
     "No": "No",

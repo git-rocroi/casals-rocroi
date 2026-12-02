@@ -590,24 +590,34 @@ function stepDocs(ctx) {
 // ---------------------------------------------------------------- vista tutor: dashboard
 async function dashboardView() {
   const { inscriptions } = await api('GET', '/api/inscriptions');
-  const askMonoparental = () => new Promise((resolve) => {
-    const done = (v) => { bg.remove(); resolve(v); };
+  // Diàleg en afegir un participant: la monoparental només la primera vegada; la de germans només si ja hi ha inscripcions
+  const askAlta = ({ askMono, askGerma }) => new Promise((resolve) => {
+    const ans = {};
+    const complete = () => (!askMono || typeof ans.es_familia_monoparental === 'boolean') && (!askGerma || typeof ans.es_germa === 'boolean');
+    const yn = (key, label, hint) => h('fieldset', { class: 'field' },
+      h('legend', {}, h('strong', {}, label)),
+      hint ? h('p', { class: 'small muted' }, hint) : null,
+      h('label', { class: 'row tight' }, h('input', { type: 'radio', name: key, onchange: () => (ans[key] = true) }), ' ', t('Sí')),
+      h('label', { class: 'row tight' }, h('input', { type: 'radio', name: key, onchange: () => (ans[key] = false) }), ' ', t('No')));
+    const finish = (v) => { bg.remove(); resolve(v); };
     const bg = h('div', { class: 'modal-bg' },
       h('div', { class: 'modal' },
-        h('h3', {}, t('Família monoparental?')),
-        h('p', { class: 'small' }, t('Si ho és, podràs adjuntar el document acreditatiu per optar al 10% de descompte (validat per l\'organització).')),
-        h('p', { class: 'small' }, t('Si hi ha més d\'un germà o germana participant al campus, el segon i següents tenen un 10% de descompte sobre el preu del casal (als dinars no s\'aplica).')),
+        askMono ? yn('es_familia_monoparental', t('Família monoparental?'), t('Si ho és, podràs adjuntar el document acreditatiu per optar al 10% de descompte (validat per l\'organització).')) : null,
+        askGerma ? yn('es_germa', t('És germà o germana dels altres participants de la teva família?'),
+          t('Si hi ha més d\'un germà o germana participant al campus, el segon i següents tenen un 10% de descompte sobre el preu del casal (als dinars no s\'aplica).')) : null,
+        askGerma ? h('p', { class: 'small muted' }, t('Cosins o grups d\'amics no compten.')) : null,
         h('div', { class: 'row tight' },
-          h('button', { class: 'accent', type: 'button', onclick: () => done(true) }, t('Sí')),
-          h('button', { class: 'secondary', type: 'button', onclick: () => done(false) }, t('No')),
-          h('button', { class: 'small', type: 'button', onclick: () => done(null) }, t('Cancel·la')))));
+          h('button', { class: 'accent', type: 'button', onclick: () => (complete() ? finish({ ...ans }) : toast(t('Cal respondre Sí o No'), true)) }, t('Crea la inscripció')),
+          h('button', { class: 'small', type: 'button', onclick: () => finish(null) }, t('Cancel·la')))));
     document.body.append(bg);
   });
   const create = async () => {
-    const mono = await askMonoparental();
-    if (mono === null) return;
+    const askMono = !inscriptions.some((i) => typeof i.es_familia_monoparental === 'boolean');
+    const askGerma = inscriptions.length > 0;
+    const answers = askMono || askGerma ? await askAlta({ askMono, askGerma }) : {};
+    if (answers === null) return;
     try {
-      const { inscription } = await api('POST', '/api/inscriptions', { es_familia_monoparental: mono });
+      const { inscription } = await api('POST', '/api/inscriptions', answers);
       go(`#/i/${inscription.id}`);
     } catch (e) { toast(e.message, true); }
   };
