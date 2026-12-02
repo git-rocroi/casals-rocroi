@@ -361,6 +361,12 @@ test('família monoparental: el document es puja i es valida una sola vegada per
   // un germà creat més tard també el rep en el moment de crear-lo
   const c = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
   assert.equal((await t.call('GET', `/api/inscriptions/${c}`)).data.inscription.docs.monoparental?.status, 'validat');
+  // pujat des d'un altre germà: apareix a tots; esborrat des d'un: desapareix de tots
+  const up2 = await t.call('PUT', `/api/inscriptions/${b}/docs/monoparental`, PDF, { headers: EXP });
+  assert.equal((await t.call('GET', `/api/inscriptions/${a}`)).data.inscription.docs.monoparental?.status, 'pujat');
+  await t.call('DELETE', `/api/inscriptions/${b}/docs/monoparental/${up2.data.file.id}`);
+  assert.equal((await t.call('GET', `/api/inscriptions/${a}`)).data.inscription.docs.monoparental ?? null, null);
+  assert.equal((await t.call('GET', `/api/inscriptions/${c}`)).data.inscription.docs.monoparental ?? null, null);
 });
 
 test('admin: llista amb filtres, cerca per DNI, CSV (BOM, ; i antiinjecció) i ZIP vàlid', async () => {

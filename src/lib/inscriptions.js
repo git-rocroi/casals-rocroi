@@ -364,7 +364,10 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const dec = emptyDec();
     applyForm(rec, dec, form);
     rec.tutor = form.tutor;
-    if (rec.es_familia_monoparental === true) await copyFamilyMonoDoc(rec, previs);
+    if (rec.es_familia_monoparental === true) {
+      const font = previs.find((o) => o.docs?.monoparental);
+      if (font) await mirrorMono(font, rec).catch(() => {});
+    }
     encryptRec(rec, dec);
     const file = path.join(dir, `${user.id}${SEP}${id}.json`);
     await store.writeJSON(file, rec);
@@ -588,33 +591,36 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   }
 
   /**
-   * Família monoparental: el document es puja i es valida una sola vegada.
-   * Copia el document validat d'un germà o germana (fitxer xifrat inclòs) a la inscripció indicada.
+   * Família monoparental: el document és un únic estat de la família. Deixa el document monoparental de `target`
+   * igual que el de `src` (fitxer, estat, validació i caducitat). Si `src` no en té, l'esborra també de `target`.
    */
-  async function copyFamilyMonoDoc(rec, family) {
-    const src = family.find((o) => o.id !== rec.id && o.docs?.monoparental?.status === 'validat' && !isExpired(o.docs.monoparental));
-    if (!src) return;
-    const meta = src.docs.monoparental;
-    try {
+  async function mirrorMono(src, target) {
+    const meta = src.docs?.monoparental;
+    const tdir = uploadsDir(target);
+    target.docs = target.docs ?? {};
+    const previ = target.docs.monoparental;
+    if (meta) {
       const blob = await fs.readFile(path.join(uploadsDir(src), meta.stored));
       const data = cry.decryptFile(blob, `${src.id}:${meta.stored}`);
-      const dirp = uploadsDir(rec);
-      await fs.mkdir(dirp, { recursive: true, mode: 0o700 });
-      await store.writeFileAtomic(path.join(dirp, meta.stored), cry.encryptFile(data, `${rec.id}:${meta.stored}`));
-      rec.docs = rec.docs ?? {};
-      rec.docs.monoparental = { ...meta, copied_from: src.id, copied_at: new Date().toISOString() };
-    } catch { /* si el fitxer original ja no hi és, el participant el pujarà */ }
+      await fs.mkdir(tdir, { recursive: true, mode: 0o700 });
+      await store.writeFileAtomic(path.join(tdir, meta.stored), cry.encryptFile(data, `${target.id}:${meta.stored}`));
+      if (previ?.stored && previ.stored !== meta.stored) await fs.rm(path.join(tdir, previ.stored), { force: true });
+      target.docs.monoparental = { ...meta, copied_from: src.id, copied_at: new Date().toISOString() };
+    } else if (previ) {
+      await fs.rm(path.join(tdir, previ.stored), { force: true });
+      delete target.docs.monoparental;
+    }
   }
 
-  /** Després que l'administració validi el document monoparental d'un participant, es reparteix als germans que no en tenen. */
-  async function propagateFamilyMono(sourceId, actor) {
+  /** Qualsevol canvi del document monoparental d'un participant es replica a tots els de la família. */
+  async function syncFamilyMono(sourceId, actor) {
     const sf = await findFile(sourceId);
     const src = sf && (await store.readJSON(sf, null));
-    if (!src?.docs?.monoparental || src.docs.monoparental.status !== 'validat') return;
+    if (!src || src.es_familia_monoparental !== true) return;
     for (const f of await listFiles(src.user_id)) {
       const o = await store.readJSON(f, null);
-      if (!o || o.id === src.id || o.es_familia_monoparental !== true || o.docs?.monoparental) continue;
-      await mutate(o.id, actor, async (r) => { await copyFamilyMonoDoc(r, [src]); }).catch(() => {});
+      if (!o || o.id === src.id || o.es_familia_monoparental !== true) continue;
+      await mutate(o.id, actor, async (r) => { await mirrorMono(src, r); });
     }
   }
 
@@ -643,7 +649,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     if (!buf.length) throw new HttpError(400, 'empty', 'El fitxer és buit');
     const kind = sniffFile(buf);
     if (!kind) throw new HttpError(415, 'bad_type', 'Només s\'accepten fitxers PDF, JPG o PNG');
-    return mutate(id, actor, async (rec) => {
+    const res = await mutate(id, actor, async (rec) => {
       let expires_at;
       if (spec.expires) {
         expires_at = isoDate(expiresAt);
@@ -676,6 +682,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       const { stored: _s, n: _n, ...pub } = { ...meta, n };
       return { ...pub, expired: isExpired(pub) };
     });
+    if (key === 'monoparental') await syncFamilyMono(id, actor);
+    return res;
   }
 
   function findMeta(rec, key, fileId) {
@@ -695,7 +703,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   }
 
   async function deleteDoc(id, key, fileId, actor) {
-    return mutate(id, actor, async (rec) => {
+    const res = await mutate(id, actor, async (rec) => {
       const meta = findMeta(rec, key, fileId);
       if (!meta) throw notFound();
       await fs.rm(path.join(uploadsDir(rec), meta.stored), { force: true });
@@ -703,6 +711,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       else delete rec.docs[key];
       return { ok: true };
     });
+    if (key === 'monoparental') await syncFamilyMono(id, actor);
+    return res;
   }
 
   async function validateDoc(id, key, fileId, status, actor) {
@@ -718,7 +728,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       meta.validated_at = status === 'validat' ? new Date().toISOString() : undefined;
       return { ok: true, status };
     });
-    if (key === 'monoparental' && status === 'validat') await propagateFamilyMono(id, actor);
+    if (key === 'monoparental') await syncFamilyMono(id, actor);
     return res;
   }
 
@@ -726,7 +736,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     if (!DOCS[key]?.expires) throw notFound();
     const d = isoDate(date);
     if (!d || d < EXPIRY_MIN || d > EXPIRY_MAX) throw new HttpError(400, 'bad_expiry', 'Data de caducitat no vàlida');
-    return mutate(id, actor, async (rec) => {
+    const res = await mutate(id, actor, async (rec) => {
       const meta = findMeta(rec, key, fileId);
       if (!meta) throw notFound();
       meta.expires_at = d;
@@ -738,6 +748,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       }
       return { expires_at: d, expired: isExpired(meta), status: meta.status };
     });
+    if (key === 'monoparental') await syncFamilyMono(id, actor);
+    return res;
   }
 
   // ---------- exportacions ----------
