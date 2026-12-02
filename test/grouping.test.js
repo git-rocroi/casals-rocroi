@@ -83,3 +83,26 @@ test('avisosAmics amb codis assignats', () => {
   assert.match(av.get('x')[0], /No és al mateix grup que Lluc/);
   assert.equal(avisosAmics(items, () => 'M09A').get('x'), undefined);
 });
+
+test('amics d\'un any de diferència: el petit s\'uneix al grup del gran', () => {
+  const items = [
+    { id: 'petit', nom: 'Pau', edat: 8, mati: true, tarda: false, amics: ['Marc'] },
+    { id: 'gran', nom: 'Marc', edat: 9, mati: true, tarda: false, amics: [] },
+    ...nens(3, 9, 'G'),
+  ];
+  const p = proposeGroups(items);
+  const codi = p.codes.get('petit').mati;
+  assert.equal(codi, p.codes.get('gran').mati);
+  assert.equal(p.groups.find((g) => g.code === codi).edat, 9);
+  assert.equal(p.avisos.get('petit'), undefined);
+});
+
+test('amics de més d\'un any de diferència: no s\'ajunten i es marca avís', () => {
+  const items = [
+    { id: 'petit', nom: 'Pau', edat: 7, mati: true, tarda: false, amics: ['Marc'] },
+    { id: 'gran', nom: 'Marc', edat: 9, mati: true, tarda: false, amics: [] },
+  ];
+  const p = proposeGroups(items);
+  assert.notEqual(p.codes.get('petit').mati, p.codes.get('gran').mati);
+  assert.ok(p.avisos.get('petit')?.some((t) => t.includes('9 anys')));
+});
