@@ -160,8 +160,14 @@ export function computeEconomy(rec, catalog, refDate, rank = -1) {
   const frozen = accepted?.gross && !override;
   const g = frozen ? accepted.gross : computeGross(rec.calendar ?? {}, T, tier.id, catalog.weeks);
 
-  const preuCasal = cents(g.suma_matins) + cents(g.suma_tardes);
-  const dinars = cents(g.suma_dinars);
+  // baixes per dies: el cost dels dies cancel·lats surt del preu; la part no retornada (penalització) es deu
+  const bx = rec.baixes ?? [];
+  const bCasal = bx.reduce((s, b) => s + cents(b.casal), 0);
+  const bDinar = bx.reduce((s, b) => s + cents(b.dinar), 0);
+  const bPen = bx.reduce((s, b) => s + cents(b.penalty), 0);
+  const bRet = bx.reduce((s, b) => s + cents(b.refund), 0);
+  const preuCasal = cents(g.suma_matins) + cents(g.suma_tardes) - bCasal;
+  const dinars = cents(g.suma_dinars) - bDinar;
   const extres = cents(g.suma_extres ?? 0);
   const combo = cents(g.descompte_tot_dia);
   const totalBrut = preuCasal + dinars + extres - combo;
@@ -186,7 +192,7 @@ export function computeEconomy(rec, catalog, refDate, rank = -1) {
     suma_matins: g.suma_matins,
     suma_tardes: g.suma_tardes,
     preu_casal: eur(preuCasal),
-    suma_dinars: g.suma_dinars,
+    suma_dinars: eur(dinars),
     suma_extres: g.suma_extres ?? 0,
     descompte_tot_dia: g.descompte_tot_dia,
     total_brut: eur(totalBrut),
@@ -201,5 +207,6 @@ export function computeEconomy(rec, catalog, refDate, rank = -1) {
     congelat: !!frozen,
     tarifes_pendents: !!g.tarifes_pendents,
     lines: g.lines ?? [],
+    baixes: { dies: bx.length, casal: eur(bCasal), dinar: eur(bDinar), penalitzacio: eur(bPen), retornable_previst: eur(bRet) },
   };
 }

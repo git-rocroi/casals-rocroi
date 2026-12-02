@@ -130,6 +130,29 @@ test('germans al campus: a partir del segon 10%; monoparental + germans 20%; nom
   assert.equal(soloMono.dte_origen, 'monoparental');
 });
 
+test('baixes per dies: el cost del dia surt del preu; la penalització es deu; sense baixes no canvia res', () => {
+  const base = rec({ tipus_casal: 'MATÍ C.VELA', setmanes_mati: W(2), requereix_dinar: true, dinar_setmanes_completes: W(2) });
+  const p = withTier(base, 'pvp');
+  const e0 = computeEconomy(p, catalog, '2026-07-01');
+  assert.equal(e0.baixes.dies, 0);
+  const b = [{ date: '2026-07-06', casal: 10, dinar: 2, pct: 50, refund: 6, penalty: 6 }];
+  const e1 = computeEconomy({ ...p, baixes: b }, catalog, '2026-07-01');
+  assert.equal(e1.baixes.dies, 1);
+  assert.equal(e1.baixes.penalitzacio, 6);
+  assert.equal(e1.baixes.retornable_previst, 6);
+  assert.ok(Math.abs(e1.preu_casal - (e0.preu_casal - 10)) < 0.011, 'el casal del dia cancel·lat surt del preu');
+  assert.ok(Math.abs(e1.suma_dinars - (e0.suma_dinars - 2)) < 0.011, 'el dinar del dia també');
+});
+
+test('baixes: regla del 100% (7 dies o més), 50% (6 dies o menys), 0% (dies ja fets) i mèdica 100%', async () => {
+  const { refundPct } = await import('../src/lib/inscriptions.js');
+  assert.equal(refundPct('2026-07-10', 'antelacio', '2026-07-03'), 100);
+  assert.equal(refundPct('2026-07-09', 'antelacio', '2026-07-03'), 50);
+  assert.equal(refundPct('2026-07-01', 'antelacio', '2026-07-03'), 0);
+  assert.equal(refundPct('2026-07-04', 'medica', '2026-07-03'), 100);
+  assert.equal(refundPct('2026-07-01', 'medica', '2026-07-03'), 0);
+});
+
 test('editor de tarifes: validació, fusió i inicialització de temporades noves', async () => {
   // validació
   assert.ok(mergeTariffs(DEF, { prices: { tarda: { pvp: [1, 2, 3] } } }).errors.length, 'mida incorrecta');

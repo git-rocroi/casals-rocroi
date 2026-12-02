@@ -15,6 +15,17 @@ import { proposeGroups, avisosAmics } from './grouping.js';
 import { todayISO } from './calendar.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+/**
+ * Percentatge retornat d'un dia.
+ * Dies ja fets: 0%. Baixa mèdica amb certificat (dies pendents): 100%.
+ * Altres: 100% amb 7 dies o més d'antelació; 50% amb 6 dies o menys.
+ */
+export function refundPct(date, tipus, now) {
+  if (date < now) return 0;
+  if (tipus === 'medica') return 100;
+  return (Date.parse(date) - Date.parse(now)) / 86400000 >= 7 ? 100 : 50;
+}
+
 export const isUuid = (s) => typeof s === 'string' && UUID.test(s);
 const SEP = '__';
 export const POLICY_VERSION = '2026-1';
@@ -225,7 +236,9 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   function economy(rec, dec) {
     const e = computeEconomy(rec, catalog, today(), rankOf(rec.id));
     const pagat = round2(dec.pagaments.reduce((s, p) => s + (p.import || 0), 0));
-    return { ...e, imports_pagats: pagat, pendent_de_pagament: round2(e.valor_total - pagat) };
+    // el que la família ha de pagar = serveis que queden + penalitzacions de les baixes
+    const due = round2(e.valor_total + (e.baixes?.penalitzacio ?? 0));
+    return { ...e, imports_pagats: pagat, pendent_de_pagament: round2(due - pagat), retornable: round2(Math.max(0, pagat - due)) };
   }
 
   function contractView(rec, eco, st) {
@@ -267,6 +280,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       updated_at: rec.updated_at,
       submitted_at: rec.submitted_at,
       ...toForm(rec, dec),
+      baixes: rec.baixes ?? [],
       consents: rec.consents,
       docs: publicDocs(rec),
       doc_status: st,
@@ -752,6 +766,70 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     return res;
   }
 
+  // ---------- baixes per dies ----------
+  const addDays = (iso, n) => new Date(Date.parse(iso) + n * 86400000).toISOString().slice(0, 10);
+  const weekOf = (date) => catalog.weeks.find((w) => w.start <= date && date <= w.end);
+  const isWeekday = (date) => { const d = new Date(date + 'T12:00:00Z').getUTCDay(); return d >= 1 && d <= 5; };
+  /** Setmanes en què l'infant fa casal (matí o tarda). */
+  const casalWeeks = (rec) => new Set([...(rec.calendar?.setmanes_mati ?? []), ...(rec.calendar?.setmanes_tarda ?? [])]);
+
+  /** Cost d'un dia: part proporcional del casal (preu total entre setmanes x 5) i el dinar d'aquell dia. */
+  function dayCost(rec, date, week) {
+    const full = computeEconomy({ ...rec, baixes: [] }, catalog, today(), rankOf(rec.id)).preu_casal;
+    const nSetm = casalWeeks(rec).size;
+    const casal = nSetm ? round2(full / (nSetm * 5)) : 0;
+    const c = rec.calendar ?? {};
+    const T = catalog.tariffs;
+    let dinar = 0;
+    if ((c.dinar_dies_concrets ?? []).includes(date)) dinar = T.lunch.per_day;
+    else if ((c.dinar_setmanes_completes ?? []).includes(week.id)) dinar = round2(T.lunch.per_week / 5);
+    return { casal, dinar: round2(dinar) };
+  }
+
+  function buildBaixes(rec, dates, tipus, motiu, actor) {
+    const now = today();
+    const out = [];
+    const existents = new Set((rec.baixes ?? []).map((b) => b.date));
+    for (const date of dates) {
+      if (existents.has(date)) throw new HttpError(409, 'duplicate', `El dia ${date} ja està donat de baixa`);
+      const week = weekOf(date);
+      if (!week || !isWeekday(date) || !casalWeeks(rec).has(week.id))
+        throw new HttpError(400, 'not_attended', `El dia ${date} no és un dia de casal d'aquest infant`);
+      const { casal, dinar } = dayCost(rec, date, week);
+      const pct = refundPct(date, tipus, now);
+      const total = round2(casal + dinar);
+      const refund = round2((total * pct) / 100);
+      out.push({ date, week_id: week.id, tipus, pct, casal, dinar, refund, penalty: round2(total - refund), motiu, by: actor.id, created_at: new Date().toISOString() });
+    }
+    return out;
+  }
+
+  async function cancelDays(id, body, actor) {
+    if (actor.role !== 'admin') throw new HttpError(403, 'forbidden', 'Només l\'administració pot registrar baixes');
+    const tipus = body?.tipus === 'medica' ? 'medica' : 'antelacio';
+    const motiu = String(body?.motiu ?? '').trim().slice(0, 300);
+    const dates = [...new Set((Array.isArray(body?.dates) ? body.dates : []).map((d) => isoDate(d)).filter(Boolean))];
+    if (!dates.length) throw new HttpError(400, 'no_dates', 'Cal triar almenys un dia');
+    if (body?.dry === true) {
+      const { rec } = await get(id, actor);
+      return { preview: buildBaixes(rec, dates, tipus, motiu, actor) };
+    }
+    return mutate(id, actor, async (rec, dec) => {
+      const nous = buildBaixes(rec, dates, tipus, motiu, actor);
+      rec.baixes = [...(rec.baixes ?? []), ...nous];
+      return { added: nous, rec, dec };
+    }).then(({ added, rec, dec }) => ({ added, inscription: toApi(rec, dec, actor) }));
+  }
+
+  async function removeBaixa(id, date, actor) {
+    if (actor.role !== 'admin') throw new HttpError(403, 'forbidden', 'Només l\'administració pot modificar baixes');
+    return mutate(id, actor, async (rec, dec) => {
+      if (!(rec.baixes ?? []).some((b) => b.date === date)) throw notFound();
+      rec.baixes = rec.baixes.filter((b) => b.date !== date);
+      return { rec, dec };
+    }).then(({ rec, dec }) => ({ inscription: toApi(rec, dec, actor) }));
+  }
+
   // ---------- exportacions ----------
   async function collectFiles(rec, prefix) {
     const entries = [];
@@ -880,6 +958,9 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     add('Preu Casal', ({ eco }) => eco.preu_casal);
     add('DTE %', ({ eco }) => eco.dte_percentatge);
     add('Valor Total', ({ eco }) => eco.valor_total);
+    add('Dies de baixa', ({ eco }) => eco.baixes?.dies ?? 0);
+    add('Penalització baixes', ({ eco }) => eco.baixes?.penalitzacio ?? 0);
+    add('Retornable', ({ eco }) => eco.retornable ?? 0);
     const pagament = (n) => {
       add(`${n}º Pagament`, ({ dec }) => pay(n)({ dec })?.import ?? '');
       add('Data Pagament', ({ dec }) => pay(n)({ dec })?.data_pagament ?? '');
@@ -887,7 +968,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       add('Pendent de Pagament', ({ dec, eco }) => {
         if (!pay(n)({ dec })) return '';
         const cobrat = dec.pagaments.filter((p) => p.numero_pagament <= n).reduce((s, p) => s + (p.import || 0), 0);
-        return round2(eco.valor_total - cobrat);
+        return round2(eco.valor_total + (eco.baixes?.penalitzacio ?? 0) - cobrat);
       });
       add('OBSERVACIONS', ({ dec }) => pay(n)({ dec })?.observacions ?? '');
     };
@@ -1087,7 +1168,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
 
   return {
     internals: { mutate, get, economy, docState, requiredDocs, docsComplete, toForm },
-    create, get, patch, submit, removeInscription, listForUser, listAll, seasons, toApi, proposeGroupsFor, applyGroups,
+    create, get, patch, submit, removeInscription, listForUser, listAll, seasons, toApi, cancelDays, removeBaixa, proposeGroupsFor, applyGroups,
     warmIndex: ensureIndex, invalidateIndex, rankOf,
     uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry, markNotified, setLang, previousDocs, importPreviousDocs,
     zipForInscription, exportUserData, deleteUserData, csvExport, weeklyExport,

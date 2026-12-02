@@ -369,6 +369,31 @@ test('família monoparental: el document es puja i es valida una sola vegada per
   assert.equal((await t.call('GET', `/api/inscriptions/${c}`)).data.inscription.docs.monoparental ?? null, null);
 });
 
+test('baixes per dies: vista prèvia, dia no assistit, confirmació i desfer', async () => {
+  const t = await newTutor('baixes@test.cat');
+  const id = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  await t.call('PATCH', `/api/inscriptions/${id}`, validForm());
+  const dia = '2026-06-22'; // dilluns de la primera setmana, dia de casal
+  const prev = await adminJar.call('POST', `/api/inscriptions/${id}/baixes`, { dates: [dia], tipus: 'antelacio', dry: true });
+  assert.equal(prev.status, 200, JSON.stringify(prev.data));
+  assert.equal(prev.data.preview.length, 1);
+  assert.equal(prev.data.preview[0].pct, 0, 'dia ja passat: no es retorna');
+  assert.equal((await adminJar.call('GET', `/api/inscriptions/${id}`)).data.inscription.economy.baixes.dies, 0, 'la vista prèvia no escriu');
+  const bad = await adminJar.call('POST', `/api/inscriptions/${id}/baixes`, { dates: ['2026-06-27'], tipus: 'antelacio' });
+  assert.equal(bad.status, 400, 'dissabte: no és dia de casal');
+  assert.equal((await t.call('POST', `/api/inscriptions/${id}/baixes`, { dates: [dia] })).status, 403, 'només l\'administració');
+  const ok = await adminJar.call('POST', `/api/inscriptions/${id}/baixes`, { dates: [dia], tipus: 'antelacio', motiu: 'Viatge' });
+  assert.equal(ok.status, 200);
+  const eco = ok.data.inscription.economy;
+  assert.equal(eco.baixes.dies, 1);
+  assert.ok(eco.baixes.penalitzacio > 0);
+  const dup = await adminJar.call('POST', `/api/inscriptions/${id}/baixes`, { dates: [dia] });
+  assert.equal(dup.status, 409);
+  const del = await adminJar.call('DELETE', `/api/inscriptions/${id}/baixes/${dia}`);
+  assert.equal(del.status, 200);
+  assert.equal(del.data.inscription.economy.baixes.dies, 0);
+});
+
 test('admin: llista amb filtres, cerca per DNI, CSV (BOM, ; i antiinjecció) i ZIP vàlid', async () => {
   const t = await newTutor('llista@test.cat');
   const id = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;

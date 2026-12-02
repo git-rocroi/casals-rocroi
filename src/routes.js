@@ -277,6 +277,17 @@ export function buildRoutes(d) {
     ctx.json(200, { inscription: api });
   });
 
+  add('POST', '/api/inscriptions/:id/baixes', 'user', async (ctx) => {
+    const body = await ctx.body();
+    const r = await insc.cancelDays(ctx.params.id, body, actorOf(ctx));
+    if (body?.dry !== true) await act(ctx, 'inscription.baixa', { inscription_id: ctx.params.id, dates: body?.dates, tipus: body?.tipus });
+    ctx.json(200, r);
+  });
+  add('DELETE', '/api/inscriptions/:id/baixes/:date', 'user', async (ctx) => {
+    const r = await insc.removeBaixa(ctx.params.id, ctx.params.date, actorOf(ctx));
+    await act(ctx, 'inscription.baixa_eliminada', { inscription_id: ctx.params.id, date: ctx.params.date });
+    ctx.json(200, r);
+  });
   add('POST', '/api/inscriptions/:id/docs/import-previous', 'user', async (ctx) => {
     const copied = await insc.importPreviousDocs(ctx.params.id, actorOf(ctx));
     await act(ctx, 'doc.import_previous', { inscription_id: ctx.params.id, docs: copied });
