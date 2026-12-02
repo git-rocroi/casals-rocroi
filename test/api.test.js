@@ -350,6 +350,19 @@ test('germans al campus: només els confirmats com a germans; cosins no tenen de
   assert.equal((await eco(c)).dte_percentatge, 0);
 });
 
+test('família monoparental: el document es puja i es valida una sola vegada per a tots els germans', async () => {
+  const t = await newTutor('monofam@test.cat');
+  const a = (await t.call('POST', '/api/inscriptions', { es_familia_monoparental: true })).data.inscription.id;
+  const b = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id; // hereta la resposta de monoparental
+  assert.equal((await t.call('GET', `/api/inscriptions/${b}`)).data.inscription.es_familia_monoparental, true);
+  const up = await t.call('PUT', `/api/inscriptions/${a}/docs/monoparental`, PDF, { headers: EXP });
+  await adminJar.call('POST', `/api/inscriptions/${a}/docs/monoparental/${up.data.file.id}/validate`, { status: 'validat' });
+  assert.equal((await t.call('GET', `/api/inscriptions/${b}`)).data.inscription.docs.monoparental?.status, 'validat', 'el germà validat rep el document');
+  // un germà creat més tard també el rep en el moment de crear-lo
+  const c = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  assert.equal((await t.call('GET', `/api/inscriptions/${c}`)).data.inscription.docs.monoparental?.status, 'validat');
+});
+
 test('admin: llista amb filtres, cerca per DNI, CSV (BOM, ; i antiinjecció) i ZIP vàlid', async () => {
   const t = await newTutor('llista@test.cat');
   const id = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
