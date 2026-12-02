@@ -268,7 +268,7 @@ function makeCtx(rec, { isAdmin = false } = {}) {
   };
   const buildPatch = () => {
     const r = ctx.rec;
-    const body = { tutor: r.tutor, participant: r.participant, logistics: r.logistics, calendar: r.calendar, es_familia_monoparental: r.es_familia_monoparental, te_germans_campus: r.te_germans_campus };
+    const body = { tutor: r.tutor, participant: r.participant, logistics: r.logistics, calendar: r.calendar, es_familia_monoparental: r.es_familia_monoparental };
     if (!isAdmin) body.consents = ctx.consentVals;
     return body;
   };
@@ -279,7 +279,7 @@ function makeCtx(rec, { isAdmin = false } = {}) {
     const safe = sentVersion === undefined ? !ctx.dirty && !ctx.inflight : sentVersion === ctx.version;
     if (safe) {
       let changed = false;
-      for (const sec of ['tutor', 'participant', 'logistics', 'calendar', 'es_familia_monoparental', 'te_germans_campus']) {
+      for (const sec of ['tutor', 'participant', 'logistics', 'calendar', 'es_familia_monoparental']) {
         if (JSON.stringify(ctx.rec[sec]) !== JSON.stringify(srv[sec])) { ctx.rec[sec] = srv[sec]; changed = true; }
       }
       if (changed) ctx.rerender();
@@ -583,17 +583,31 @@ function stepDocs(ctx) {
     expired.length ? h('div', { class: 'note bad' }, h('strong', {}, t('⚠ Document caducat: ')), expired.map((k) => t(DOC_SHORT[k] ?? k)).join(', '),
       t('. Cal pujar-ne un de vigent amb la nova data de caducitat (o corregir la data si s\'havia escrit malament).')) : null,
     h('div', { class: 'note info' }, t('Formats: PDF, JPG o PNG, màxim '), fmtSize(state.catalog.max_upload_bytes), t(' per fitxer. Els documents es guarden xifrats i només els pot veure la teva família i l\'organització.')),
-    fYesNo(ctx, 'es_familia_monoparental', t('Família monoparental?'), { hint: t('Si ho és, podràs adjuntar el document acreditatiu per optar al 10% de descompte (validat per l\'organització).') }),
-    fYesNo(ctx, 'te_germans_campus', t('Hi ha més d\'un germà o germana participant al campus?'), { hint: t('Si és així, el segon i següents infants tenen un 10% de descompte sobre el preu del casal (als dinars no s\'aplica). Si la família és monoparental, el descompte és del 20% a partir del segon.') }),
+    r.es_familia_monoparental === null ? fYesNo(ctx, 'es_familia_monoparental', t('Família monoparental?'), { hint: t('Si ho és, podràs adjuntar el document acreditatiu per optar al 10% de descompte (validat per l\'organització).') }) : null,
     visible.map(row));
 }
 
 // ---------------------------------------------------------------- vista tutor: dashboard
 async function dashboardView() {
   const { inscriptions } = await api('GET', '/api/inscriptions');
+  const askMonoparental = () => new Promise((resolve) => {
+    const done = (v) => { bg.remove(); resolve(v); };
+    const bg = h('div', { class: 'modal-bg' },
+      h('div', { class: 'modal' },
+        h('h3', {}, t('Família monoparental?')),
+        h('p', { class: 'small' }, t('Si ho és, podràs adjuntar el document acreditatiu per optar al 10% de descompte (validat per l\'organització).')),
+        h('p', { class: 'small' }, t('Si hi ha més d\'un germà o germana participant al campus, el segon i següents tenen un 10% de descompte sobre el preu del casal (als dinars no s\'aplica).')),
+        h('div', { class: 'row tight' },
+          h('button', { class: 'accent', type: 'button', onclick: () => done(true) }, t('Sí')),
+          h('button', { class: 'secondary', type: 'button', onclick: () => done(false) }, t('No')),
+          h('button', { class: 'small', type: 'button', onclick: () => done(null) }, t('Cancel·la')))));
+    document.body.append(bg);
+  });
   const create = async () => {
+    const mono = await askMonoparental();
+    if (mono === null) return;
     try {
-      const { inscription } = await api('POST', '/api/inscriptions', {});
+      const { inscription } = await api('POST', '/api/inscriptions', { es_familia_monoparental: mono });
       go(`#/i/${inscription.id}`);
     } catch (e) { toast(e.message, true); }
   };
@@ -622,7 +636,7 @@ async function dashboardView() {
 }
 
 // ---------------------------------------------------------------- vista tutor: wizard
-const stepOfError = (p) => (p.startsWith('tutor.') ? 0 : p === 'participant.tutor_nif' ? 0 : p.startsWith('participant.') ? 1 : p.startsWith('logistics.') ? 2 : p === 'es_familia_monoparental' || p === 'te_germans_campus' ? 3 : p.startsWith('calendar.') ? 5 : 4);
+const stepOfError = (p) => (p.startsWith('tutor.') ? 0 : p === 'participant.tutor_nif' ? 0 : p.startsWith('participant.') ? 1 : p.startsWith('logistics.') ? 2 : p === 'es_familia_monoparental' ? 3 : p.startsWith('calendar.') ? 5 : 4);
 
 async function wizardView(id, step) {
   const { inscription } = await api('GET', `/api/inscriptions/${id}`);

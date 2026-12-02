@@ -1,5 +1,18 @@
 // Traduction française (familles). Clé = texte catalan tel qu'il apparaît dans le code.
 export const FR = {
+    "Si hi ha més d'un germà o germana participant al campus, el segon i següents tenen un 10% de descompte sobre el preu del casal (als dinars no s'aplica).": "S'il y a plus d'un frère ou d'une sœur participant au camp, le deuxième et les suivants bénéficient d'une réduction de 10 % sur le prix du camp (non applicable aux repas).",
+    "Sí": "Oui",
+    "No": "Non",
+    "Cancel·la": "Annuler",
+    "Condicions d'anul·lació, pagament i descomptes": "Conditions d'annulation, de paiement et de réductions",
+    "Anul·lació amb 7 dies o més d'antelació a l'inici del casal: devolució del 100%.": "Annulation avec 7 jours ou plus à l'avance avant le début du camp : remboursement de 100 %.",
+    "Anul·lació amb 6 dies o menys d'antelació: devolució del 50% de l'import del servei.": "Annulation avec 6 jours ou moins à l'avance : remboursement de 50 % du montant du service.",
+    "En els 6 dies previs a l'inici, només per baixa mèdica amb certificat: devolució del 100% de la setmana afectada.": "Dans les 6 jours précédant le début, uniquement pour arrêt médical avec certificat : remboursement de 100 % de la semaine concernée.",
+    "Baixes un cop iniciat el casal: es perd el 100% de l'import. Per malaltia amb certificat mèdic, es retornen les setmanes no realitzades (no els dies sols).": "Désistement après le début du camp : perte de 100 % du montant. En cas de maladie avec certificat médical, remboursement des semaines non effectuées (pas des jours isolés).",
+    "Pagament de la inscripció: com a màxim el dimecres de la setmana anterior a l'inici. Si es paga més tard, hi ha un recàrrec del 20%, segons disponibilitat de places.": "Paiement de l'inscription : au plus tard le mercredi de la semaine précédant le début. Un paiement tardif entraîne une majoration de 20 %, selon la disponibilité des places.",
+    "Descomptes: 10% a partir del segon germà o germana al campus i 10% per a famílies monoparentals (amb document acreditatiu). S'apliquen sobre el preu del casal, no sobre el menjador.": "Réductions : 10 % à partir du deuxième frère ou sœur au camp et 10 % pour les familles monoparentales (avec justificatif). Elles s'appliquent au prix du camp, pas à la cantine.",
+    "Document complet de condicions: ": "Document complet des conditions : ",
+    "consulta-ho aquí": "consulter ici",
     "Inscripcions": "Inscriptions",
     "Les meves inscripcions": "Mes inscriptions",
     "El meu compte": "Mon compte",

@@ -330,22 +330,20 @@ test('descompte monoparental: només amb el document validat per l\'admin; overr
   assert.equal(ov.dte_origen, 'admin');
 });
 
-test('germans al campus: el primer no té descompte, el segon sí (només si ambdós ho marquen)', async () => {
+test('germans al campus: detecció automàtica de la mateixa família; el primer no té descompte, el segon sí', async () => {
   const t = await newTutor('germans@test.cat');
-  const a = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
-  const b = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
-  const fa = { ...validForm(), te_germans_campus: true };
-  const fb = { ...validForm(), te_germans_campus: true, participant: { ...validForm().participant, infant_nom: 'Marta' } };
-  await t.call('PATCH', `/api/inscriptions/${a}`, fa);
-  await t.call('PATCH', `/api/inscriptions/${b}`, fb);
+  const a = (await t.call('POST', '/api/inscriptions', { es_familia_monoparental: false })).data.inscription.id;
+  const b = (await t.call('POST', '/api/inscriptions', { es_familia_monoparental: false })).data.inscription.id;
+  await t.call('PATCH', `/api/inscriptions/${a}`, validForm());
+  await t.call('PATCH', `/api/inscriptions/${b}`, { ...validForm(), participant: { ...validForm().participant, infant_nom: 'Marta' } });
   const ea = (await t.call('GET', `/api/inscriptions/${a}`)).data.inscription.economy;
   const eb = (await t.call('GET', `/api/inscriptions/${b}`)).data.inscription.economy;
   assert.equal(ea.dte_percentatge, 0);
   assert.equal(eb.dte_percentatge, 10);
   assert.equal(eb.dte_origen, 'germans');
-  // si el primer deixa de marcar-ho, el segon ja no té descompte
-  await t.call('PATCH', `/api/inscriptions/${a}`, { ...validForm(), te_germans_campus: false });
-  assert.equal((await t.call('GET', `/api/inscriptions/${b}`)).data.inscription.economy.dte_percentatge, 0);
+  // si el segon es dona de baixa, el primer torna a no tenir descompte
+  await t.call('DELETE', `/api/inscriptions/${b}`);
+  assert.equal((await t.call('GET', `/api/inscriptions/${a}`)).data.inscription.economy.dte_percentatge, 0);
 });
 
 test('admin: llista amb filtres, cerca per DNI, CSV (BOM, ; i antiinjecció) i ZIP vàlid', async () => {

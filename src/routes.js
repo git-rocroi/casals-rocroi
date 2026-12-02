@@ -263,7 +263,8 @@ export function buildRoutes(d) {
   });
 
   add('POST', '/api/inscriptions', 'user', async (ctx) => {
-    const { rec, dec } = await insc.create(ctx.user);
+    const body = await ctx.body().catch(() => ({}));
+    const { rec, dec } = await insc.create(ctx.user, body ?? {});
     await act(ctx, 'inscription.create', { inscription_id: rec.id, subject_user_id: rec.user_id });
     ctx.json(201, { inscription: insc.toApi(rec, dec, actorOf(ctx)) });
   });

@@ -2,6 +2,19 @@
 // Clau = text en català tal com apareix al codi. L'administració no es tradueix (sempre català).
 export const FAMILY = {
   es: {
+    "Si hi ha més d'un germà o germana participant al campus, el segon i següents tenen un 10% de descompte sobre el preu del casal (als dinars no s'aplica).": "Si hay más de un hermano o hermana participando en el campamento, el segundo y siguientes tienen un 10% de descuento sobre el precio del campamento (no se aplica a las comidas).",
+    "Sí": "Sí",
+    "No": "No",
+    "Cancel·la": "Cancelar",
+    "Condicions d'anul·lació, pagament i descomptes": "Condiciones de anulación, pago y descuentos",
+    "Anul·lació amb 7 dies o més d'antelació a l'inici del casal: devolució del 100%.": "Anulación con 7 días o más de antelación al inicio del campamento: devolución del 100%.",
+    "Anul·lació amb 6 dies o menys d'antelació: devolució del 50% de l'import del servei.": "Anulación con 6 días o menos de antelación: devolución del 50% del importe del servicio.",
+    "En els 6 dies previs a l'inici, només per baixa mèdica amb certificat: devolució del 100% de la setmana afectada.": "En los 6 días previos al inicio, solo por baja médica con certificado: devolución del 100% de la semana afectada.",
+    "Baixes un cop iniciat el casal: es perd el 100% de l'import. Per malaltia amb certificat mèdic, es retornen les setmanes no realitzades (no els dies sols).": "Bajas una vez iniciado el campamento: se pierde el 100% del importe. Por enfermedad con certificado médico, se devuelven las semanas no realizadas (no los días sueltos).",
+    "Pagament de la inscripció: com a màxim el dimecres de la setmana anterior a l'inici. Si es paga més tard, hi ha un recàrrec del 20%, segons disponibilitat de places.": "Pago de la inscripción: como máximo el miércoles de la semana anterior al inicio. Si se paga más tarde, hay un recargo del 20%, según disponibilidad de plazas.",
+    "Descomptes: 10% a partir del segon germà o germana al campus i 10% per a famílies monoparentals (amb document acreditatiu). S'apliquen sobre el preu del casal, no sobre el menjador.": "Descuentos: 10% a partir del segundo hermano o hermana en el campamento y 10% para familias monoparentales (con documento acreditativo). Se aplican sobre el precio del campamento, no sobre el comedor.",
+    "Document complet de condicions: ": "Documento completo de condiciones: ",
+    "consulta-ho aquí": "consúltalo aquí",
     "Inscripcions": "Inscripciones",
     "Les meves inscripcions": "Mis inscripciones",
     "El meu compte": "Mi cuenta",

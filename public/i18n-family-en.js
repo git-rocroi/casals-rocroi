@@ -1,5 +1,18 @@
 // English translation (families). Key = Catalan text as it appears in the code.
 export const EN = {
+    "Si hi ha més d'un germà o germana participant al campus, el segon i següents tenen un 10% de descompte sobre el preu del casal (als dinars no s'aplica).": "If there is more than one sibling taking part in the camp, the second and following ones get a 10% discount on the camp price (it does not apply to meals).",
+    "Sí": "Yes",
+    "No": "No",
+    "Cancel·la": "Cancel",
+    "Condicions d'anul·lació, pagament i descomptes": "Cancellation, payment and discount conditions",
+    "Anul·lació amb 7 dies o més d'antelació a l'inici del casal: devolució del 100%.": "Cancellation 7 days or more before the camp starts: 100% refund.",
+    "Anul·lació amb 6 dies o menys d'antelació: devolució del 50% de l'import del servei.": "Cancellation 6 days or less before the start: 50% refund of the service amount.",
+    "En els 6 dies previs a l'inici, només per baixa mèdica amb certificat: devolució del 100% de la setmana afectada.": "In the 6 days before the start, only for medical leave with a certificate: 100% refund of the affected week.",
+    "Baixes un cop iniciat el casal: es perd el 100% de l'import. Per malaltia amb certificat mèdic, es retornen les setmanes no realitzades (no els dies sols).": "Withdrawal after the camp has started: 100% of the amount is lost. For illness with a medical certificate, the unused weeks are refunded (not single days).",
+    "Pagament de la inscripció: com a màxim el dimecres de la setmana anterior a l'inici. Si es paga més tard, hi ha un recàrrec del 20%, segons disponibilitat de places.": "Payment of the registration: at the latest on the Wednesday of the week before the start. Late payment carries a 20% surcharge, subject to availability.",
+    "Descomptes: 10% a partir del segon germà o germana al campus i 10% per a famílies monoparentals (amb document acreditatiu). S'apliquen sobre el preu del casal, no sobre el menjador.": "Discounts: 10% from the second sibling in the camp and 10% for single-parent families (with supporting document). They apply to the camp price, not to lunch.",
+    "Document complet de condicions: ": "Full conditions document: ",
+    "consulta-ho aquí": "check it here",
     "Inscripcions": "Registrations",
     "Les meves inscripcions": "My registrations",
     "El meu compte": "My account",

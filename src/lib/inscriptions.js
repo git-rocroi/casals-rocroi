@@ -66,13 +66,12 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   const touch = (id) => { for (const s of builds) s.add(id); };
 
   // ---------- germans al campus: posició dels germans que compleixen condicions ----------
-  // Compten els infants amb te_germans_campus = Sí que facin matí+dinar o matí+tarda en alguna setmana.
+  // Compten els infants de la mateixa família que facin matí+dinar o matí+tarda en alguna setmana.
   // El primer (per data d'inscripció) no té descompte; el segon i següents sí.
   let ranks = new Map(); // id -> posició (0, 1, ...); absent = no aplica
   const germansElegible = (rec) => {
     const c = rec.calendar ?? {};
-    return rec.te_germans_campus === true
-      && (c.setmanes_mati ?? []).some((w) => (c.setmanes_tarda ?? []).includes(w) || (c.dinar_setmanes_completes ?? []).includes(w));
+    return (c.setmanes_mati ?? []).some((w) => (c.setmanes_tarda ?? []).includes(w) || (c.dinar_setmanes_completes ?? []).includes(w));
   };
   function calcRanks(recs) {
     const groups = new Map();
@@ -163,7 +162,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       encryptRec(rec, dec);
       rec.updated_at = new Date().toISOString();
       await store.writeJSON(f, rec);
-      const relevant = rec.te_germans_campus === true || ranks.has(rec.id);
+      const relevant = germansElegible(rec) || ranks.has(rec.id);
       setEntry(f, rec, dec);
       if (relevant) { invalidateIndex(); await ensureIndex(); }
       return out;
@@ -177,7 +176,6 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     logistics: { ...rec.logistics, adults_autoritzats: dec.adults },
     calendar: rec.calendar,
     es_familia_monoparental: rec.es_familia_monoparental,
-    te_germans_campus: rec.te_germans_campus ?? null,
   });
   const consentValues = (rec) => Object.fromEntries(CONSENT_KEYS.map((k) => [k, rec.consents?.[k]?.value ?? null]));
 
@@ -191,7 +189,6 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     dec.adults = adults_autoritzats;
     rec.calendar = form.calendar;
     rec.es_familia_monoparental = form.es_familia_monoparental;
-    rec.te_germans_campus = form.te_germans_campus ?? null;
   }
 
   function docState(rec) {
@@ -339,10 +336,12 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   }
 
   // ---------- operacions ----------
-  async function create(user) {
+  async function create(user, body = {}) {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     const form = emptyForm();
+    // família monoparental: es pregunta en afegir cada participant (el sistema n'agafa la resposta aquí)
+    if (typeof body?.es_familia_monoparental === 'boolean') form.es_familia_monoparental = body.es_familia_monoparental;
     // prefill: dades del tutor de l'última inscripció del mateix compte (germans)
     const prev = (await Promise.all((await listFiles(user.id)).map((f) => store.readJSON(f, null))))
       .filter(Boolean)
@@ -354,7 +353,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const rec = {
       id, user_id: user.id, status: 'draft', created_at: now, updated_at: now, submitted_at: null, season_year: catalog.year,
       tutor: form.tutor, consents: {}, participant: {}, logistics: {}, calendar: form.calendar,
-      es_familia_monoparental: null, te_germans_campus: null, docs: {}, contract: newContract(),
+      es_familia_monoparental: null, docs: {}, contract: newContract(),
       admin: { control_samarretes_entregades: false, talla_verificada: '', notes: '', dte_override: null, tier_override: '' },
     };
     const dec = emptyDec();
@@ -438,7 +437,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
         throw new HttpError(409, 'has_payments', 'Aquesta inscripció té pagaments registrats. Contacta amb l\'organització per eliminar-la.');
       await fs.rm(uploadsDir(rec), { recursive: true, force: true });
       await fs.rm(f, { force: true });
-      const relevant = ranks.has(rec.id) || rec.te_germans_campus === true;
+      const relevant = ranks.has(rec.id) || germansElegible(rec);
       dropEntry(rec.id);
       if (relevant) { invalidateIndex(); await ensureIndex(); }
       return { user_id: rec.user_id };
