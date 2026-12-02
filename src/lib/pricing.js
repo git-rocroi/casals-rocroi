@@ -140,7 +140,18 @@ export function computeGross(cal, T, tierId, weeks = []) {
  * La tarifa és: l'override de l'admin; si no, la fixada en acceptar el pressupost; si no, la vigent a `refDate`.
  * Un pressupost acceptat congela la part bruta (si es canvien les tarifes després, no varia).
  */
-export function computeEconomy(rec, catalog, refDate) {
+/** Text que s'imprimeix a la factura/pressupost segons l'origen del descompte. */
+export const origenTxt = (o) => ({
+  monoparental: ' (família monoparental)',
+  germans: ' (germans al campus)',
+  'monoparental+germans': ' (família monoparental i germans)',
+}[o] ?? '');
+
+/**
+ * rank: posició del infant entre els germans que compleixen condicions (0 = primer, sense descompte;
+ * 1 o més = a partir del segon, amb descompte de germans). -1 si no aplica.
+ */
+export function computeEconomy(rec, catalog, refDate, rank = -1) {
   const T = catalog.tariffs;
   const override = T.tiers.find((t) => t.id === rec.admin?.tier_override);
   const accepted = acceptedQuote(rec);
@@ -156,17 +167,19 @@ export function computeEconomy(rec, catalog, refDate) {
   const totalBrut = preuCasal + dinars + extres - combo;
 
   const dteOverride = rec.admin?.dte_override;
+  const mono = rec.es_familia_monoparental === true && rec.docs?.monoparental?.status === 'validat';
+  const germans = rank >= 1;
   let pct = 0;
   let dteOrigen = 'cap';
   if (dteOverride !== null && dteOverride !== undefined) {
     pct = dteOverride;
     dteOrigen = 'admin';
-  } else if (rec.es_familia_monoparental === true && rec.docs?.monoparental?.status === 'validat') {
-    pct = T.discounts.monoparental_percent;
-    dteOrigen = 'monoparental';
+  } else {
+    pct = (mono ? T.discounts.monoparental_percent : 0) + (germans ? (T.discounts.germans_percent ?? 10) : 0);
+    dteOrigen = mono && germans ? 'monoparental+germans' : mono ? 'monoparental' : germans ? 'germans' : 'cap';
   }
-  // els extres (samarreta, material…) no entren a la base del descompte
-  const base = T.discounts.applies_to === 'casal' ? preuCasal - combo : totalBrut - extres;
+  // els descomptes només s'apliquen al preu del casal (sense dinars, extres ni la combinació tot el dia)
+  const base = preuCasal - combo;
   const descompte = Math.round((base * pct) / 100);
 
   return {

@@ -1,4 +1,5 @@
 import { createPdf, PAGE, wrap, textWidth } from './pdf.js';
+import { origenTxt } from './pricing.js';
 
 const M = 50; // marge
 const RIGHT = PAGE.w - M;
@@ -99,7 +100,7 @@ function linesTable(doc, lines, eco) {
     doc.y = yy + 12;
   };
   for (const l of lines) row(l.concept, l.detail, l.amount);
-  if (eco.descompte > 0) row(`Descompte ${eco.dte_percentatge}%${eco.dte_origen === 'monoparental' ? ' (família monoparental)' : ''}`, '', -eco.descompte);
+  if (eco.descompte > 0) row(`Descompte ${eco.dte_percentatge}%${origenTxt(eco.dte_origen)}`, '', -eco.descompte);
   doc.ensure(40);
   pdf.rect(M + 250, doc.y - 4, RIGHT - M - 250, 26, { fill: BRAND });
   pdf.text(M + 262, doc.y + 13, 'TOTAL', { size: 11, bold: true, color: YELLOW });
@@ -176,7 +177,7 @@ export function renderInvoice({ receipt, quote, rec, client_nif = '', payments, 
     doc.y = yy + 12;
   };
   for (const l of e.lines) row(l.concept, l.detail, l.amount);
-  if (e.descompte > 0) row(`Descompte ${e.dte_percentatge}%${e.dte_origen === 'monoparental' ? ' (família monoparental)' : ''}`, '', -e.descompte);
+  if (e.descompte > 0) row(`Descompte ${e.dte_percentatge}%${origenTxt(e.dte_origen)}`, '', -e.descompte);
   // desglossament fiscal
   const kv = (label, val, bold = false) => {
     doc.ensure(18);

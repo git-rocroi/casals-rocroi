@@ -56,7 +56,7 @@ export function createContracts({ store, catalog, insc, settings, today }) {
   });
 
   function fresh(rec, c) {
-    const eco = computeEconomy(noQuote(rec, c), catalog, today());
+    const eco = computeEconomy(noQuote(rec, c), catalog, today(), insc.rankOf(rec.id));
     if (eco.tarifes_pendents) throw new HttpError(409, 'tarifes_pendents', "Hi ha setmanes o casals sense tarifa configurada. Contacta amb l'organització.");
     if (eco.total_brut <= 0) throw new HttpError(422, 'invalid', 'El pressupost no té cap import', { errors: { 'calendar.setmanes_mati': 'Selecciona setmanes de casal' } });
     return eco;

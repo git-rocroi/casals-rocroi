@@ -323,10 +323,29 @@ test('descompte monoparental: només amb el document validat per l\'admin; overr
   const after = (await t.call('GET', `/api/inscriptions/${id}`)).data.inscription.economy;
   assert.equal(after.dte_percentatge, 10);
   assert.equal(after.dte_origen, 'monoparental');
-  assert.equal(after.valor_total, Math.round(base.valor_total * 0.9 * 100) / 100);
+  assert.ok(Math.abs(after.descompte - (after.preu_casal - after.descompte_tot_dia) * 0.1) < 0.011, 'descompte només sobre el casal');
+  assert.equal(after.valor_total, Math.round((after.total_brut - after.descompte) * 100) / 100);
   const ov = (await adminJar.call('PATCH', `/api/inscriptions/${id}`, { admin: { dte_override: 25 } })).data.inscription.economy;
   assert.equal(ov.dte_percentatge, 25);
   assert.equal(ov.dte_origen, 'admin');
+});
+
+test('germans al campus: el primer no té descompte, el segon sí (només si ambdós ho marquen)', async () => {
+  const t = await newTutor('germans@test.cat');
+  const a = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  const b = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  const fa = { ...validForm(), te_germans_campus: true };
+  const fb = { ...validForm(), te_germans_campus: true, participant: { ...validForm().participant, infant_nom: 'Marta' } };
+  await t.call('PATCH', `/api/inscriptions/${a}`, fa);
+  await t.call('PATCH', `/api/inscriptions/${b}`, fb);
+  const ea = (await t.call('GET', `/api/inscriptions/${a}`)).data.inscription.economy;
+  const eb = (await t.call('GET', `/api/inscriptions/${b}`)).data.inscription.economy;
+  assert.equal(ea.dte_percentatge, 0);
+  assert.equal(eb.dte_percentatge, 10);
+  assert.equal(eb.dte_origen, 'germans');
+  // si el primer deixa de marcar-ho, el segon ja no té descompte
+  await t.call('PATCH', `/api/inscriptions/${a}`, { ...validForm(), te_germans_campus: false });
+  assert.equal((await t.call('GET', `/api/inscriptions/${b}`)).data.inscription.economy.dte_percentatge, 0);
 });
 
 test('admin: llista amb filtres, cerca per DNI, CSV (BOM, ; i antiinjecció) i ZIP vàlid', async () => {

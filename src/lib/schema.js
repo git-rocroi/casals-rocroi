@@ -205,6 +205,7 @@ export function emptyForm() {
     logistics: { servei_acollida: false, acollida_dies: [], pot_marxar_sol: null, adults_autoritzats: [] },
     calendar: sanitizeCalendar({}, {}, { weeks: [], casal_types: [] }),
     es_familia_monoparental: null,
+    te_germans_campus: null,
   };
 }
 
@@ -217,6 +218,7 @@ export function sanitizeForm(body, cur, catalog, { isAdmin, userEmail }) {
     logistics: applySection(LOGISTICS_SPEC, b.logistics, cur.logistics),
     calendar: sanitizeCalendar(b.calendar, cur.calendar, catalog),
     es_familia_monoparental: 'es_familia_monoparental' in b ? bool(b.es_familia_monoparental) : cur.es_familia_monoparental,
+    te_germans_campus: 'te_germans_campus' in b ? bool(b.te_germans_campus) : cur.te_germans_campus ?? null,
   };
   next.logistics.adults_autoritzats =
     b.logistics && 'adults_autoritzats' in b.logistics ? sanitizeAdults(b.logistics.adults_autoritzats) : cur.logistics.adults_autoritzats ?? [];

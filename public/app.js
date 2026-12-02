@@ -268,7 +268,7 @@ function makeCtx(rec, { isAdmin = false } = {}) {
   };
   const buildPatch = () => {
     const r = ctx.rec;
-    const body = { tutor: r.tutor, participant: r.participant, logistics: r.logistics, calendar: r.calendar, es_familia_monoparental: r.es_familia_monoparental };
+    const body = { tutor: r.tutor, participant: r.participant, logistics: r.logistics, calendar: r.calendar, es_familia_monoparental: r.es_familia_monoparental, te_germans_campus: r.te_germans_campus };
     if (!isAdmin) body.consents = ctx.consentVals;
     return body;
   };
@@ -279,7 +279,7 @@ function makeCtx(rec, { isAdmin = false } = {}) {
     const safe = sentVersion === undefined ? !ctx.dirty && !ctx.inflight : sentVersion === ctx.version;
     if (safe) {
       let changed = false;
-      for (const sec of ['tutor', 'participant', 'logistics', 'calendar', 'es_familia_monoparental']) {
+      for (const sec of ['tutor', 'participant', 'logistics', 'calendar', 'es_familia_monoparental', 'te_germans_campus']) {
         if (JSON.stringify(ctx.rec[sec]) !== JSON.stringify(srv[sec])) { ctx.rec[sec] = srv[sec]; changed = true; }
       }
       if (changed) ctx.rerender();
@@ -584,6 +584,7 @@ function stepDocs(ctx) {
       t('. Cal pujar-ne un de vigent amb la nova data de caducitat (o corregir la data si s\'havia escrit malament).')) : null,
     h('div', { class: 'note info' }, t('Formats: PDF, JPG o PNG, màxim '), fmtSize(state.catalog.max_upload_bytes), t(' per fitxer. Els documents es guarden xifrats i només els pot veure la teva família i l\'organització.')),
     fYesNo(ctx, 'es_familia_monoparental', t('Família monoparental?'), { hint: t('Si ho és, podràs adjuntar el document acreditatiu per optar al 10% de descompte (validat per l\'organització).') }),
+    fYesNo(ctx, 'te_germans_campus', t('Hi ha més d\'un germà o germana participant al campus?'), { hint: t('Si és així, el segon i següents infants tenen un 10% de descompte sobre el preu del casal (als dinars no s\'aplica). Si la família és monoparental, el descompte és del 20% a partir del segon.') }),
     visible.map(row));
 }
 
@@ -621,7 +622,7 @@ async function dashboardView() {
 }
 
 // ---------------------------------------------------------------- vista tutor: wizard
-const stepOfError = (p) => (p.startsWith('tutor.') ? 0 : p === 'participant.tutor_nif' ? 0 : p.startsWith('participant.') ? 1 : p.startsWith('logistics.') ? 2 : p === 'es_familia_monoparental' ? 3 : p.startsWith('calendar.') ? 5 : 4);
+const stepOfError = (p) => (p.startsWith('tutor.') ? 0 : p === 'participant.tutor_nif' ? 0 : p.startsWith('participant.') ? 1 : p.startsWith('logistics.') ? 2 : p === 'es_familia_monoparental' || p === 'te_germans_campus' ? 3 : p.startsWith('calendar.') ? 5 : 4);
 
 async function wizardView(id, step) {
   const { inscription } = await api('GET', `/api/inscriptions/${id}`);
@@ -658,6 +659,16 @@ async function wizardView(id, step) {
         } }, t('Reutilitza\'ls'))) : null,
       r.docs_caducats?.length ? h('div', { class: 'note bad' }, t('⚠ Document caducat: '), r.docs_caducats.map((k) => t(DOC_SHORT[k] ?? k)).join(', '), '. Torna al pas 4 per pujar-ne un de vigent.') : null,
       missingDocs.length ? h('div', { class: 'note' }, t('Pendent de pujar: '), missingDocs.map((k) => state.catalog.docs.find((d) => d.key === k).label).join('; '), t('. Pots enviar la inscripció i pujar-los després.')) : chip(t('Documentació obligatòria completa'), 'ok'),
+      h('div', { class: 'note info' },
+        h('strong', {}, t('Condicions d\'anul·lació, pagament i descomptes')),
+        h('ul', {},
+          h('li', {}, t('Anul·lació amb 7 dies o més d\'antelació a l\'inici del casal: devolució del 100%.')),
+          h('li', {}, t('Anul·lació amb 6 dies o menys d\'antelació: devolució del 50% de l\'import del servei.')),
+          h('li', {}, t('En els 6 dies previs a l\'inici, només per baixa mèdica amb certificat: devolució del 100% de la setmana afectada.')),
+          h('li', {}, t('Baixes un cop iniciat el casal: es perd el 100% de l\'import. Per malaltia amb certificat mèdic, es retornen les setmanes no realitzades (no els dies sols).')),
+          h('li', {}, t('Pagament de la inscripció: com a màxim el dimecres de la setmana anterior a l\'inici. Si es paga més tard, hi ha un recàrrec del 20%, segons disponibilitat de places.')),
+          h('li', {}, t('Descomptes: 10% a partir del segon germà o germana al campus i 10% per a famílies monoparentals (amb document acreditatiu). S\'apliquen sobre el preu del casal, no sobre el menjador.'))),
+        h('p', { class: 'small' }, t('Document complet de condicions: '), h('a', { href: 'https://images.rocroi.com/wp-content/uploads/2026/02/A-CAT-VNG-CASALS-INFO-GEN-ADMIN-Y-COND-2026.pdf', target: '_blank', rel: 'noopener' }, t('consulta-ho aquí')))),
       h('h3', {}, t('Consentiments')),
       fCheck(c, 'accepta_privacitat', [t('Sí, accepto la '), h('a', { href: 'https://rocroi.com/ca/politica-privacitat.html', target: '_blank', rel: 'noopener' }, t('Política de Privacitat')), ' i ', h('a', { href: 'https://rocroi.com/ca/cookies.html', target: '_blank', rel: 'noopener' }, 'cookies'), t(' de rocroi.com')], { req: true }),
       fCheck(c, 'accepta_salut', t('Dono el meu consentiment explícit al tractament de les dades de salut del menor (malalties, al·lèrgies, CatSalut, aptitud esportiva) per poder-ne garantir l\'atenció durant el casal.'), { req: true }),

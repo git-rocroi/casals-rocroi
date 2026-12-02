@@ -95,7 +95,10 @@ test('descompte monoparental sobre el total brut; un pressupost acceptat congela
   const e0 = computeEconomy(withTier(base, 'pvp'), catalog, '2026-07-01');
   const e1 = computeEconomy(withTier(mono, 'pvp'), catalog, '2026-07-01');
   assert.equal(e1.dte_percentatge, 10);
-  assert.equal(e1.valor_total, Math.round(e0.valor_total * 0.9 * 100) / 100);
+  // el descompte només és sobre el casal (sense dinars): 10% de (preu casal - combinació tot el dia)
+  assert.ok(Math.abs(e1.descompte - (e1.preu_casal - e1.descompte_tot_dia) * 0.1) < 0.011);
+  assert.equal(e1.valor_total, Math.round((e1.total_brut - e1.descompte) * 100) / 100);
+  assert.ok(e1.valor_total > e0.valor_total * 0.9, 'els dinars no tenen descompte');
   // congelació: es canvien les tarifes però el pressupost acceptat manté els imports
   const accepted = { ...base, contract: { locked_tier: 'promo', quotes: [{ status: 'acceptat', gross: computeEconomy(withTier(base, 'promo'), catalog, '2026-05-01') }] } };
   const dearer = structuredClone(DEF);
@@ -107,6 +110,24 @@ test('descompte monoparental sobre el total brut; un pressupost acceptat congela
   assert.equal(frozen.tarifa, 'promo');
   // sense acceptar, en canvi, sí que es recalcula
   assert.notEqual(computeEconomy(withTier(base, 'promo'), c2, '2026-12-01').suma_matins, XLS.mati.vela_surf.promo[1]);
+});
+
+test('germans al campus: a partir del segon 10%; monoparental + germans 20%; només sobre el casal', () => {
+  const base = rec({ tipus_casal: 'MATÍ C.VELA', setmanes_mati: W(2), requereix_dinar: true, dinar_setmanes_completes: W(2) });
+  const p = withTier(base, 'pvp');
+  const primer = computeEconomy(p, catalog, '2026-07-01', 0);
+  assert.equal(primer.dte_percentatge, 0);
+  const segon = computeEconomy(p, catalog, '2026-07-01', 1);
+  assert.equal(segon.dte_percentatge, 10);
+  assert.equal(segon.dte_origen, 'germans');
+  assert.ok(Math.abs(segon.descompte - (segon.preu_casal - segon.descompte_tot_dia) * 0.1) < 0.011);
+  const mono = { ...p, es_familia_monoparental: true, docs: { monoparental: { status: 'validat' } } };
+  const ambdos = computeEconomy(mono, catalog, '2026-07-01', 1);
+  assert.equal(ambdos.dte_percentatge, 20);
+  assert.equal(ambdos.dte_origen, 'monoparental+germans');
+  const soloMono = computeEconomy(mono, catalog, '2026-07-01', 0);
+  assert.equal(soloMono.dte_percentatge, 10);
+  assert.equal(soloMono.dte_origen, 'monoparental');
 });
 
 test('editor de tarifes: validació, fusió i inicialització de temporades noves', async () => {

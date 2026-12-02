@@ -211,6 +211,7 @@
   },
   "discounts": {
     "monoparental_percent": 10,
-    "applies_to": "total"
+    "germans_percent": 10,
+    "applies_to": "casal"
   }
 }

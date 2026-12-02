@@ -64,6 +64,32 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   let indexDay = null;
   let indexGen = 0;
   const touch = (id) => { for (const s of builds) s.add(id); };
+
+  // ---------- germans al campus: posició dels germans que compleixen condicions ----------
+  // Compten els infants amb te_germans_campus = Sí que facin matí+dinar o matí+tarda en alguna setmana.
+  // El primer (per data d'inscripció) no té descompte; el segon i següents sí.
+  let ranks = new Map(); // id -> posició (0, 1, ...); absent = no aplica
+  const germansElegible = (rec) => {
+    const c = rec.calendar ?? {};
+    return rec.te_germans_campus === true
+      && (c.setmanes_mati ?? []).some((w) => (c.setmanes_tarda ?? []).includes(w) || (c.dinar_setmanes_completes ?? []).includes(w));
+  };
+  function calcRanks(recs) {
+    const groups = new Map();
+    for (const rec of recs) {
+      if (!germansElegible(rec)) continue;
+      const k = `${rec.user_id}|${rec.season_year}`;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(rec);
+    }
+    const m = new Map();
+    for (const list of groups.values()) {
+      list.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+      list.forEach((rec, i) => m.set(rec.id, i));
+    }
+    return m;
+  }
+  const rankOf = (id) => ranks.get(id) ?? -1;
   const setEntry = (file, rec, dec) => {
     if (!indexReady) return;
     index.set(rec.id, { file, summary: summary(rec, dec) });
@@ -78,11 +104,14 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const touched = new Set();
     builds.add(touched);
     try {
-      const fresh = new Map();
+      const loaded = [];
       for (const f of await listFiles()) {
         const r = await loadFile(f);
-        if (r) fresh.set(r.rec.id, { file: f, summary: summary(r.rec, r.dec) });
+        if (r) loaded.push({ file: f, ...r });
       }
+      ranks = calcRanks(loaded.map((x) => x.rec)); // abans de resumir: el descompte depèn dels germans
+      const fresh = new Map();
+      for (const x of loaded) fresh.set(x.rec.id, { file: x.file, summary: summary(x.rec, x.dec) });
       if (gen !== indexGen) return; // invalidat mentre es construïa: la pròxima consulta torna a construir
       // les entrades modificades mentre es construïa són més recents que la lectura: es respecten
       for (const [id, e] of fresh) if (!touched.has(id)) index.set(id, e);
@@ -134,7 +163,9 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       encryptRec(rec, dec);
       rec.updated_at = new Date().toISOString();
       await store.writeJSON(f, rec);
+      const relevant = rec.te_germans_campus === true || ranks.has(rec.id);
       setEntry(f, rec, dec);
+      if (relevant) { invalidateIndex(); await ensureIndex(); }
       return out;
     });
   }
@@ -146,6 +177,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     logistics: { ...rec.logistics, adults_autoritzats: dec.adults },
     calendar: rec.calendar,
     es_familia_monoparental: rec.es_familia_monoparental,
+    te_germans_campus: rec.te_germans_campus ?? null,
   });
   const consentValues = (rec) => Object.fromEntries(CONSENT_KEYS.map((k) => [k, rec.consents?.[k]?.value ?? null]));
 
@@ -159,6 +191,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     dec.adults = adults_autoritzats;
     rec.calendar = form.calendar;
     rec.es_familia_monoparental = form.es_familia_monoparental;
+    rec.te_germans_campus = form.te_germans_campus ?? null;
   }
 
   function docState(rec) {
@@ -191,7 +224,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   };
 
   function economy(rec, dec) {
-    const e = computeEconomy(rec, catalog, today());
+    const e = computeEconomy(rec, catalog, today(), rankOf(rec.id));
     const pagat = round2(dec.pagaments.reduce((s, p) => s + (p.import || 0), 0));
     return { ...e, imports_pagats: pagat, pendent_de_pagament: round2(e.valor_total - pagat) };
   }
@@ -321,7 +354,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const rec = {
       id, user_id: user.id, status: 'draft', created_at: now, updated_at: now, submitted_at: null, season_year: catalog.year,
       tutor: form.tutor, consents: {}, participant: {}, logistics: {}, calendar: form.calendar,
-      es_familia_monoparental: null, docs: {}, contract: newContract(),
+      es_familia_monoparental: null, te_germans_campus: null, docs: {}, contract: newContract(),
       admin: { control_samarretes_entregades: false, talla_verificada: '', notes: '', dte_override: null, tier_override: '' },
     };
     const dec = emptyDec();
@@ -405,7 +438,9 @@ export function createInscriptionService({ store, cry, catalog, config, settings
         throw new HttpError(409, 'has_payments', 'Aquesta inscripció té pagaments registrats. Contacta amb l\'organització per eliminar-la.');
       await fs.rm(uploadsDir(rec), { recursive: true, force: true });
       await fs.rm(f, { force: true });
+      const relevant = ranks.has(rec.id) || rec.te_germans_campus === true;
       dropEntry(rec.id);
+      if (relevant) { invalidateIndex(); await ensureIndex(); }
       return { user_id: rec.user_id };
     });
   }
@@ -1003,7 +1038,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   return {
     internals: { mutate, get, economy, docState, requiredDocs, docsComplete, toForm },
     create, get, patch, submit, removeInscription, listForUser, listAll, seasons, toApi, proposeGroupsFor, applyGroups,
-    warmIndex: ensureIndex, invalidateIndex,
+    warmIndex: ensureIndex, invalidateIndex, rankOf,
     uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry, markNotified, setLang, previousDocs, importPreviousDocs,
     zipForInscription, exportUserData, deleteUserData, csvExport, weeklyExport,
   };
