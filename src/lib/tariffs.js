@@ -1,3 +1,4 @@
+import { DIES_PCT_DEFAULT } from './subsidy-rules.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { HttpError } from './http.js';
@@ -52,6 +53,14 @@ export function mergeTariffs(cur, input, { casalTypes = Object.keys(cur.type_gro
         const v = num(p.lunch[k], label);
         if (v !== undefined) next.lunch[k] = v;
       }
+    }
+  }
+  next.dies_pct = { ...DIES_PCT_DEFAULT, ...(next.dies_pct ?? {}) };
+  if (p.dies_pct && typeof p.dies_pct === 'object') {
+    for (const k of ['1', '2', '3', '4', '5']) {
+      if (!(k in p.dies_pct)) continue;
+      const v = num(p.dies_pct[k], `Percentatge per ${k} dia${k === '1' ? '' : 's'} (%)`, { max: 100 });
+      if (v !== undefined) next.dies_pct[k] = v;
     }
   }
   if (p.discounts && 'monoparental_percent' in p.discounts) {

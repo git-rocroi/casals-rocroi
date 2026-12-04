@@ -58,6 +58,9 @@ export function closedWeeksChanged(before, after, weeks, dateISO) {
   const tb = before?.tipus_per_setmana ?? {};
   const ta = after?.tipus_per_setmana ?? {};
   for (const k of new Set([...Object.keys(tb), ...Object.keys(ta)])) if (tb[k] !== ta[k]) ids.add(k);
+  const db = before?.dies_setmana ?? {};
+  const da = after?.dies_setmana ?? {};
+  for (const k of new Set([...Object.keys(db), ...Object.keys(da)])) if (JSON.stringify(db[k] ?? null) !== JSON.stringify(da[k] ?? null)) ids.add(k);
   for (const d of symDiff(before?.dinar_dies_concrets, after?.dinar_dies_concrets)) {
     const w = weeks.find((x) => d >= x.start && d <= x.end);
     if (w) ids.add(w.id);

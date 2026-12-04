@@ -1,4 +1,4 @@
-import { subvencioEconomy } from './subsidy-rules.js';
+import { subvencioEconomy, DIES_PCT_DEFAULT } from './subsidy-rules.js';
 const cents = (n) => Math.round(Number(n) * 100);
 export const round2 = (n) => Math.round(n * 100) / 100;
 const eur = (c) => c / 100;
@@ -61,12 +61,20 @@ export function computeGross(cal, T, tierId, weeks = []) {
     }
     (byGroup[g] ??= []).push(w);
   }
+  // dies d'assistència per setmana de matí: el preu de cada setmana és el percentatge dels dies que hi va
+  const nDies = (w) => cal.dies_setmana?.[w]?.length ?? 5;
+  const factorDies = (w) => (T.dies_pct?.[nDies(w)] ?? DIES_PCT_DEFAULT[nDies(w)] ?? 100) / 100;
   let mati = 0;
   for (const [g, ws] of Object.entries(byGroup)) {
-    const amount = price(T.prices.mati[g]?.[tierId], ws.length);
+    // preu del paquet de k setmanes, escalat per les setmanes equivalents (suma dels percentatges de dies)
+    const pk = bundlePrice(T.prices.mati[g]?.[tierId], ws.length);
+    let amount = 0;
+    if (pk === null) pendents = true;
+    else amount = Math.round((pk * ws.reduce((s, w) => s + factorDies(w), 0)) / ws.length);
     mati += amount;
     const types = [...new Set(ws.map(typeOf))];
-    lines.push({ key: 'mati', concept: `Matí — ${types.join(' / ')} (${ws.length} setm.)`, detail: list(ws), amount: eur(amount) });
+    const parcials = ws.some((w) => nDies(w) < 5);
+    lines.push({ key: 'mati', concept: `Matí — ${types.join(' / ')} (${ws.length} setm.)${parcials ? ' · dies parcials' : ''}`, detail: list(ws), amount: eur(amount) });
   }
 
   const tardaWeeks = cal.setmanes_tarda ?? [];
@@ -105,7 +113,9 @@ export function computeGross(cal, T, tierId, weeks = []) {
     const tardaSet = new Set(tardaWeeks);
     const lunchSet = new Set(lunchWeeks);
     for (const [g, ws] of Object.entries(byGroup)) {
-      const k = ws.filter((w) => tardaSet.has(w) && lunchSet.has(w)).length;
+      // només les setmanes completes (5 dies) poden tenir el descompte de tot el dia
+      const full = ws.filter((w) => tardaSet.has(w) && lunchSet.has(w) && nDies(w) === 5);
+      const k = full.length;
       if (!k) continue;
       const allDay = bundlePrice(T.prices.tot_dia[g]?.[tierId], k);
       const m = bundlePrice(T.prices.mati[g]?.[tierId], k);

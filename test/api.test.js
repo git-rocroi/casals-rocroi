@@ -1074,3 +1074,26 @@ test('places per setmana: una setmana plena no es pot afegir (la família); l\'a
   const id2 = (await t2.call('POST', '/api/inscriptions', {})).data.inscription.id;
   assert.equal((await t2.call('PATCH', `/api/inscriptions/${id2}`, validForm())).status, 200);
 });
+
+test('dies d\'assistència a l\'API: una setmana sense dies no es pressuposta; amb dies parcials el total és més baix', async () => {
+  const { t, id } = await readyFamily('dies@test.cat');
+  await uploadAll(t, id);
+  const cal = validForm().calendar;
+  const W = cal.setmanes_mati[0];
+  const q1 = (await t.call('POST', `/api/inscriptions/${id}/quotes`, {})).data.quote;
+  // dies parcials: 1 dia de 5 a la setmana -> 50 % del preu setmanal
+  assert.equal((await t.call('PATCH', `/api/inscriptions/${id}`, { calendar: { ...cal, dies_setmana: { [W]: ['DLL'] } } })).status, 200);
+  const q2 = (await t.call('POST', `/api/inscriptions/${id}/quotes`, {})).data.quote;
+  // es compara el matí: el descompte de tot el dia només compta les setmanes completes
+  assert.ok(q2.economy.suma_matins < q1.economy.suma_matins, `${q2.economy.suma_matins} < ${q1.economy.suma_matins}`);
+  // cap dia seleccionat: no es pot generar el pressupost
+  await t.call('PATCH', `/api/inscriptions/${id}`, { calendar: { ...cal, dies_setmana: { [W]: [] } } });
+  const bad = await t.call('POST', `/api/inscriptions/${id}/quotes`, {});
+  assert.equal(bad.status, 422);
+  assert.ok(JSON.stringify(bad.data).includes('calendar.dies_setmana'), JSON.stringify(bad.data));
+  // setmana completa de nou (els 5 dies): torna al preu original
+  await t.call('PATCH', `/api/inscriptions/${id}`, { calendar: { ...cal, dies_setmana: {} } });
+  const q3 = (await t.call('POST', `/api/inscriptions/${id}/quotes`, {})).data.quote;
+  assert.equal(q3.economy.total_brut, q1.economy.total_brut);
+  assert.equal(q3.economy.suma_matins, q1.economy.suma_matins);
+});

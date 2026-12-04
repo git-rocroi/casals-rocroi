@@ -1,3 +1,4 @@
+import { DIES_SETMANA } from './subsidy-rules.js';
 /**
  * Esquema de l'inscripció: definició de camps, sanejament (whitelist + coerció de tipus)
  * i validació d'enviament. Cap valor arriba al disc sense passar per aquí.
@@ -151,6 +152,7 @@ function sanitizeCalendar(input, base, catalog) {
     requereix_dinar: null,
     dinar_setmanes_completes: [],
     dinar_dies_concrets: [],
+    dies_setmana: {},
     extras: [],
     ...base,
   };
@@ -172,6 +174,17 @@ function sanitizeCalendar(input, base, catalog) {
       const valid = new Set((catalog.tariffs?.extras ?? []).filter((x) => x.active).map((x) => x.id));
       out.extras = [...new Set((Array.isArray(input.extras) ? input.extras : []).filter((x) => typeof x === 'string' && valid.has(x)))];
     }
+    if ('dies_setmana' in input) {
+      // només es guarda si no és la setmana completa (5 dies); [] és un error que es mostra en validar
+      const src = input.dies_setmana && typeof input.dies_setmana === 'object' ? input.dies_setmana : {};
+      const o = {};
+      for (const id of ids) {
+        if (!Array.isArray(src[id])) continue;
+        const days = DIES_SETMANA.filter((d) => src[id].includes(d));
+        if (days.length !== 5) o[id] = days;
+      }
+      out.dies_setmana = o;
+    }
     if ('dinar_dies_concrets' in input) {
       const days = Array.isArray(input.dinar_dies_concrets) ? input.dinar_dies_concrets : [];
       out.dinar_dies_concrets = [...new Set(days.map(isoDate).filter(Boolean))];
@@ -191,6 +204,7 @@ function sanitizeCalendar(input, base, catalog) {
     .sort();
   const mati = new Set(out.setmanes_mati);
   out.tipus_per_setmana = Object.fromEntries(Object.entries(out.tipus_per_setmana).filter(([w]) => mati.has(w)));
+  out.dies_setmana = Object.fromEntries(Object.entries(out.dies_setmana).filter(([w]) => mati.has(w)));
   return out;
 }
 
@@ -340,6 +354,8 @@ export function validateCalendar(c) {
   if (!c.setmanes_mati.length && !c.setmanes_tarda.length) e['calendar.setmanes_mati'] = 'Cal escollir almenys una setmana de matí o de tarda';
   if (c.setmanes_mati.length && c.setmanes_mati.some((w) => !(c.tipus_per_setmana[w] || c.tipus_casal))) e['calendar.tipus_casal'] = 'Cal escollir el tipus de casal';
   if (c.requereix_dinar === null) e['calendar.requereix_dinar'] = 'Cal respondre Sí o No';
+  if (c.setmanes_mati.some((w) => Array.isArray(c.dies_setmana?.[w]) && c.dies_setmana[w].length === 0))
+    e['calendar.dies_setmana'] = 'Cal escollir almenys un dia a cada setmana de matí (o treu la setmana)';
   if (c.requereix_dinar === true && !c.dinar_setmanes_completes.length && !c.dinar_dies_concrets.length)
     e['calendar.dinar_setmanes_completes'] = 'Escull setmanes o dies de dinar';
   return e;

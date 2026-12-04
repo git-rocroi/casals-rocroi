@@ -1,5 +1,14 @@
 // English translation (families). Key = Catalan text as it appears in the code.
 export const EN = {
+    "Dies que hi assisteix: ": "Days attending: ",
+    "% del preu setmanal": "% of the weekly price",
+    "Cal almenys un dia": "At least one day is required",
+    "Dl": "Mo",
+    "Dt": "Tu",
+    "Dc": "We",
+    "Dj": "Th",
+    "Dv": "Fr",
+
     " (plena)": " (full)",
     "places lliures": "places left",
 

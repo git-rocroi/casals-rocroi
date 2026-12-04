@@ -174,13 +174,19 @@ Cap dada de negoci està fixada al codi: l'admin pot canviar des de `#/admin/tar
 - Quan una setmana i un tipus són plens, la família no els pot afegir (el calendari els mostra com «plena» i el servidor no ho permet). Les places que ja tenia es mantenen. L'admin sí que pot afegir-los.
 - El calendari mostra les places lliures de cada setmana segons el tipus triat.
 
+## Dies d'assistència per setmana de matí
+- A cada setmana de matí triada, la família marca els **dies que hi assisteix** (Dl a Dv). Per defecte són els 5 dies (setmana completa).
+- El preu de la setmana és el **percentatge dels dies** segons la taula de l'admin (`#/admin/tarifes`): 1 dia 50 %, 2 dies 60 %, 3 dies 80 %, 4 o 5 dies 100 %.
+- Amb diverses setmanes, el preu del paquet de matí s'escala per les setmanes equivalents (suma dels percentatges). La tarda i el dinar no canvien amb els dies.
+- El descompte de **tot el dia** (matí + tarda + dinar) només s'aplica a les setmanes completes (5 dies).
+- Una baixa només es pot registrar en un dia que l'infant té assignat aquella setmana. El cost del dia és el preu del casal entre els dies totals d'assistència.
+
 ## Proves
 - `npm test` (`node --test`): tests de l'API, de tarifes, de grups, de correu, de baixes i del tancament de setmanes.
 - Per a la prova de la interfície, arrencar el servidor amb una carpeta de dades temporal (`STORAGE_DIR`) i una clau de prova; no fer-la servir amb dades reals.
 - En una prova sense dades reals, és recomanable provar la contractació completa: dades, documents, calendari (pas 3), codi, pressupost, acceptació, pagament, alta, factura i justificant.
 
 ## Pendent (encara no implementat)
-- Dies per setmana (1 dia 50 %, 2 dies 60 %, 3 dies 80 %, 4 o més 100 %), editable des de l'admin.
 - Samarreta extra per a 4 o més setmanes amb avís a l'admin; menú halal (+8 €, només amb dinar); factura opcional amb text editable; grup només de tarda.
 - Pagament en efectiu marcat per l'admin; pujada del comprovant de transferència o Bizum als documents del tutor; exportació a Excel de la selecció d'inscripcions.
 - Segona inscripció del mateix infant (hereta tutor, documents i dades).

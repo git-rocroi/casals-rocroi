@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { HttpError, notFound, sniffFile } from './http.js';
-import { SUBVENCIO } from './subsidy-rules.js';
+import { SUBVENCIO, DIES_SETMANA } from './subsidy-rules.js';
 
 const TARDA = 'Tarda';
 import {
@@ -952,9 +952,10 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   /** Cost d'un dia: part proporcional del casal (preu total entre setmanes x 5) i el dinar d'aquell dia. */
   function dayCost(rec, date, week) {
     const full = computeEconomy({ ...rec, baixes: [] }, catalog, today(), rankOf(rec.id)).preu_casal;
-    const nSetm = casalWeeks(rec).size;
-    const casal = nSetm ? round2(full / (nSetm * 5)) : 0;
     const c = rec.calendar ?? {};
+    // dies de casal efectius: cada setmana té els seus dies d'assistència (5 per defecte)
+    const diesCasal = [...casalWeeks(rec)].reduce((s, w) => s + (c.dies_setmana?.[w]?.length ?? 5), 0);
+    const casal = diesCasal ? round2(full / diesCasal) : 0;
     const T = catalog.tariffs;
     let dinar = 0;
     if ((c.dinar_dies_concrets ?? []).includes(date)) dinar = T.lunch.per_day;
@@ -971,6 +972,10 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       const week = weekOf(date);
       if (!week || !isWeekday(date) || !casalWeeks(rec).has(week.id))
         throw new HttpError(400, 'not_attended', `El dia ${date} no és un dia de casal d'aquest infant`);
+      const diesSetmana = rec.calendar?.dies_setmana?.[week.id];
+      const dia = DIES_SETMANA[(new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7];
+      if (Array.isArray(diesSetmana) && !diesSetmana.includes(dia))
+        throw new HttpError(400, 'not_attended', `El dia ${date} no hi assisteix segons la inscripció`);
       const { casal, dinar } = dayCost(rec, date, week);
       const pct = refundPct(date, tipus, now);
       const total = round2(casal + dinar);

@@ -1,5 +1,6 @@
 import { pickLang, resetMail, changedMail, baixaMail } from './lib/i18n-mail.js';
 import { todayISO, weekIsClosed } from './lib/calendar.js';
+import { DIES_PCT_DEFAULT } from './lib/subsidy-rules.js';
 import { HttpError, notFound, cookieString, readBody } from './lib/http.js';
 import { hashPassword, verifyPassword, randomToken } from './lib/crypto.js';
 import { normEmail } from './lib/accounts.js';
@@ -72,6 +73,7 @@ export function buildRoutes(d) {
       payment_methods: catalog.payment_methods,
       max_payments: catalog.max_payments,
       lunch: catalog.tariffs.lunch,
+      dies_pct: catalog.tariffs.dies_pct ?? DIES_PCT_DEFAULT,
       extras: (catalog.tariffs.extras ?? []).filter((x) => x.active),
       discounts: catalog.tariffs.discounts,
       tiers: catalog.tariffs.tiers,

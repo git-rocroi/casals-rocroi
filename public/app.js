@@ -219,6 +219,27 @@ function fWeeks(ctx, path, label, { req = false, hint, perWeekType = false, excl
     ctx.changed();
     ctx.rerender();
   };
+  const DIES_KEYS = ['DLL', 'DM', 'DX', 'DJ', 'DV'];
+  const DIES_LBL = { DLL: 'Dl', DM: 'Dt', DX: 'Dc', DJ: 'Dj', DV: 'Dv' };
+  // dies d'assistència d'una setmana de matí (5 per defecte); el preu setmanal és el percentatge d'aquests dies
+  const diesPicker = (w) => {
+    const cal = ctx.rec.calendar;
+    const cur = cal.dies_setmana?.[w.id] ?? DIES_KEYS;
+    const pct = (cat.dies_pct ?? {})[cur.length];
+    const setDies = (dies) => {
+      cal.dies_setmana = cal.dies_setmana ?? {};
+      if (dies.length === 5) delete cal.dies_setmana[w.id];
+      else cal.dies_setmana[w.id] = dies;
+      ctx.changed();
+      ctx.rerender();
+    };
+    return h('div', { class: 'row tight small dies-picker' }, h('span', { class: 'muted' }, t('Dies que hi assisteix: ')),
+      DIES_KEYS.map((d) => h('label', { class: 'inline' }, h('input', { type: 'checkbox', checked: cur.includes(d), onchange: (e) => {
+        const next = e.target.checked ? [...cur, d] : cur.filter((x) => x !== d);
+        setDies(DIES_KEYS.filter((x) => next.includes(x)));
+      } }), t(DIES_LBL[d]))),
+      cur.length ? h('span', { class: 'muted small' }, ` ${pct ?? ''}${pct !== undefined ? t('% del preu setmanal') : ''}`) : h('span', { class: 'errmsg' }, t('Cal almenys un dia')));
+  };
   const rows = cat.weeks.filter((w) => !exclude.includes(w.id)).map((w) => {
     const on = arr.includes(w.id);
     const bloquejada = w.tancada && !ctx.isAdmin;
@@ -227,7 +248,7 @@ function fWeeks(ctx, path, label, { req = false, hint, perWeekType = false, excl
     const plena = hasMax && info.ocupades >= info.max && !on;
     const desactivada = bloquejada || (plena && !ctx.isAdmin);
     const lliures = hasMax ? Math.max(0, info.max - info.ocupades) : null;
-    return h('label', { class: desactivada ? 'muted' : '' },
+    const lab = h('label', { class: desactivada ? 'muted' : '' },
       h('input', { type: 'checkbox', checked: on, disabled: desactivada, onchange: (e) => toggle(w.id, e.target.checked) }),
       w.label, bloquejada ? t(' (tancada)') : plena ? t(' (plena)') : lliures !== null && !ctx.isAdmin ? ` (${lliures} ${t('places lliures')})` : '',
       perWeekType && on ? h('select', {
@@ -238,6 +259,7 @@ function fWeeks(ctx, path, label, { req = false, hint, perWeekType = false, excl
           ctx.changed();
         },
       }, h('option', { value: '' }, '(el general)'), cat.casal_types.map((t) => h('option', { value: t, selected: ctx.rec.calendar.tipus_per_setmana[w.id] === t }, t))) : null);
+    return perWeekType && on ? h('div', { class: 'week-item' }, lab, diesPicker(w)) : lab;
   });
   return h('fieldset', { class: 'fieldset' + (err ? ' err' : '') },
     h('legend', {}, label, req ? h('span', { class: 'req' }, ' *') : null),
@@ -1317,6 +1339,7 @@ async function tariffsView() {
   let [{ tariffs: t0 }, { settings: s0, missing_fiscal, mail_configured, weeks }] = await load();
   if (!s0.season || !s0.smtp) throw new Error('El servidor encara executa una versió antiga del programa. Atura\'l (Ctrl+C) i torna\'l a arrencar amb npm start.');
   const t = structuredClone(t0);
+  t.dies_pct ??= { 1: 50, 2: 60, 3: 80, 4: 100, 5: 100 };
   t.extras ??= [];
   const org = { ...s0.org };
   const smtp = { ...s0.smtp, pass: '' };
@@ -1343,7 +1366,7 @@ async function tariffsView() {
     } catch (e) { toast(e.message, true); return null; }
   };
   const saveTariffs = async () => {
-    const r = await putTariffs({ tiers: t.tiers, lunch: t.lunch, discounts: t.discounts, prices: t.prices, type_group: t.type_group, groups: t.groups, extras: t.extras, types_added: t.types_added ?? [], types_inactive: t.types_inactive ?? [] }, 'Tarifes desades. S\'apliquen a les inscripcions que encara no han acceptat pressupost.');
+    const r = await putTariffs({ tiers: t.tiers, lunch: t.lunch, discounts: t.discounts, dies_pct: t.dies_pct, prices: t.prices, type_group: t.type_group, groups: t.groups, extras: t.extras, types_added: t.types_added ?? [], types_inactive: t.types_inactive ?? [] }, 'Tarifes desades. S\'apliquen a les inscripcions que encara no han acceptat pressupost.');
     if (r) { Object.assign(t, structuredClone(r)); redraw(); }
   };
   const resizeWeeks = async (n) => {
@@ -1448,7 +1471,10 @@ async function tariffsView() {
         h('div', { class: 'row' },
           h('label', { class: 'field' }, 'Dinar, setmana completa (€)', numIn(() => t.lunch.per_week, (v) => (t.lunch.per_week = v))),
           h('label', { class: 'field' }, 'Dinar, dia solt (€)', numIn(() => t.lunch.per_day, (v) => (t.lunch.per_day = v))),
-          h('label', { class: 'field' }, 'Descompte família monoparental (%)', numIn(() => t.discounts.monoparental_percent, (v) => (t.discounts.monoparental_percent = v))))),
+          h('label', { class: 'field' }, 'Descompte família monoparental (%)', numIn(() => t.discounts.monoparental_percent, (v) => (t.discounts.monoparental_percent = v)))),
+        h('h3', {}, 'Percentatge del preu setmanal segons els dies d\'assistència'),
+        h('p', { class: 'small muted' }, 'Una setmana de matí on l\'infant va només uns dies es cobra aquest percentatge del preu setmanal (1 dia, 2 dies...). 4 o 5 dies = setmana completa.'),
+        h('div', { class: 'row' }, [1, 2, 3, 4, 5].map((k) => h('label', { class: 'field' }, `${k} ${k === 1 ? 'dia' : 'dies'} (%)`, numIn(() => t.dies_pct[k], (v) => (t.dies_pct[k] = v)))))),
       typesCard(),
       ...Object.entries(t.prices.mati).map(([g, o]) => priceTable(`Matí · ${t.groups[g]?.label ?? g}`, o)),
       priceTable('Tarda', t.prices.tarda),

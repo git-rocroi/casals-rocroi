@@ -2,6 +2,15 @@
 // Clau = text en català tal com apareix al codi. L'administració no es tradueix (sempre català).
 export const FAMILY = {
   es: {
+    "Dies que hi assisteix: ": "Días en los que asiste: ",
+    "% del preu setmanal": "% del precio semanal",
+    "Cal almenys un dia": "Hace falta al menos un día",
+    "Dl": "Lu",
+    "Dt": "Ma",
+    "Dc": "Mi",
+    "Dj": "Ju",
+    "Dv": "Vi",
+
     " (plena)": " (completa)",
     "places lliures": "plazas libres",
 

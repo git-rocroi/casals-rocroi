@@ -1,5 +1,14 @@
 // Traduction française (familles). Clé = texte catalan tel qu'il apparaît dans le code.
 export const FR = {
+    "Dies que hi assisteix: ": "Jours de présence : ",
+    "% del preu setmanal": "% du prix hebdomadaire",
+    "Cal almenys un dia": "Au moins un jour est requis",
+    "Dl": "Lu",
+    "Dt": "Ma",
+    "Dc": "Me",
+    "Dj": "Je",
+    "Dv": "Ve",
+
     " (plena)": " (complet)",
     "places lliures": "places libres",
 
