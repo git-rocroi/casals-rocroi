@@ -1106,7 +1106,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
 
-  function buildCsv(items) {
+  function buildTable(items) {
     const types = catalog.casal_types_all ?? catalog.casal_types;
     const weeks = catalog.weeks;
     const cols = [];
@@ -1204,11 +1204,17 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     add('Caducitat document identitat', ({ rec }) => rec.docs.identitat_infant?.expires_at);
     add('Caducitat carnet Cat Salut', ({ rec }) => rec.docs.cat_salut?.expires_at);
 
-    const lines = [cols.map(([h]) => h).join(';')];
-    for (const it of items) {
+    const header = cols.map(([h]) => h);
+    const rows = items.map((it) => {
       const ctx = { ...it, eco: economy(it.rec, it.dec) };
-      lines.push(cols.map(([, fn]) => csvCell(fn(ctx))).join(';'));
-    }
+      return cols.map(([, fn]) => fn(ctx));
+    });
+    return { header, rows };
+  }
+
+  function buildCsv(items) {
+    const { header, rows } = buildTable(items);
+    const lines = [header.join(';'), ...rows.map((r) => r.map((v) => csvCell(v)).join(';'))];
     return '﻿' + lines.join('\r\n') + '\r\n';
   }
 
@@ -1226,6 +1232,23 @@ export function createInscriptionService({ store, cry, catalog, config, settings
 
   async function csvExport(filters) {
     return buildCsv(await exportItems(filters));
+  }
+
+  /** Excel de les inscripcions seleccionades (mateixes columnes que el CSV). */
+  async function selectionXlsx(ids) {
+    const wanted = new Set(ids);
+    const items = [];
+    for (const f of await listFiles()) {
+      const r = await loadFile(f);
+      if (r && wanted.has(r.rec.id)) items.push({ ...r, s: summary(r.rec, r.dec) });
+    }
+    const { header, rows } = buildTable(items);
+    return buildXlsx([{
+      name: 'Seleccio',
+      rows: [[`Inscripcions seleccionades (${items.length})`], header, ...rows],
+      titleRows: [0],
+      headerRow: 1,
+    }]);
   }
 
   /**
@@ -1361,7 +1384,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   return {
     internals: { mutate, get, economy, docState, requiredDocs, docsComplete, toForm },
     create, get, patch, submit, removeInscription, listForUser, listAll, seasons, toApi, cancelDays, removeBaixa,
-    listCodes, createCode, setCodeActive, applyCode, removeCode, setSubvencio, placesInfo, setPlaces, TARDA, proposeGroupsFor, applyGroups,
+    selectionXlsx, listCodes, createCode, setCodeActive, applyCode, removeCode, setSubvencio, placesInfo, setPlaces, TARDA, proposeGroupsFor, applyGroups,
     warmIndex: ensureIndex, invalidateIndex, rankOf,
     uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry, markNotified, setLang, previousDocs, importPreviousDocs,
     zipForInscription, exportUserData, deleteUserData, csvExport, weeklyExport,

@@ -986,6 +986,13 @@ async function adminListView() {
           h('tr', {}, h('td', {}, h('strong', {}, 'Total')), ...['nen', 'nena', 'altre', 'sense', 'total'].map((k) => h('td', { class: 'num' }, h('strong', {}, String(d.tot[k]))))))) : h('p', { class: 'muted' }, 'Cap participant amb aquests filtres.')].filter(Boolean));
   }
   const exportLink = h('a', { class: 'btn secondary', href: '#' }, 'Exporta CSV (Excel)');
+  const selIds = new Set();
+  const selCount = h('span', { class: 'small muted' }, '');
+  const selXlsxBtn = h('a', { class: 'btn secondary', href: '#', onclick: (e) => { if (!selIds.size) { e.preventDefault(); toast('Selecciona almenys una inscripció', true); } } }, 'Exporta la selecció a Excel');
+  const updateSel = () => {
+    selCount.textContent = selIds.size ? `${selIds.size} seleccionades` : '';
+    selXlsxBtn.href = `/api/admin/export-seleccio.xlsx?ids=${[...selIds].join(',')}`;
+  };
   const weekLink = h('a', { class: 'btn accent', href: '#', hidden: true }, 'Exporta la setmana (Excel)');
   const weekPdfLink = h('a', { class: 'btn accent', href: '#', hidden: true }, 'Exporta la setmana (PDF)');
   const propostaBox = h('div', { hidden: true });
@@ -1054,13 +1061,14 @@ async function adminListView() {
       const pend = inscriptions.reduce((s, r) => s + Math.max(0, r.pendent_de_pagament), 0);
       const nExp = inscriptions.filter((r) => r.docs_caducats.length).length;
       renderDemo(inscriptions);
+      updateSel();
       summaryBox.textContent = `${inscriptions.length} inscripcions · Total pendent de cobrar: ${fmtEur(pend)}` + (nExp ? ` · ⚠ ${nExp} amb documents caducats` : '');
       if (adminFilters.week) {
         const extra = [...new Set(inscriptions.flatMap((r) => Object.values(r.grups ?? {}).flatMap((g) => [g.mati, g.tarda])).filter(Boolean)), ...monitorCodes];
         codisList.replaceChildren(...[...new Set(extra)].map((c) => h('option', { value: c })));
       }
       tableBox.replaceChildren(codisList, propostaBox, h('table', { class: 'grid' },
-        h('thead', {}, h('tr', {}, ['Participant', 'Tutor/a', 'Contacte', 'Setmanes', 'Casal', 'Total', 'Pagat', 'Pendent', 'Pagament', 'Contractació', 'Docs', 'Samarreta', 'Estat', ...(adminFilters.week ? ['Grup matí', 'Grup tarda', 'Avís de grup'] : []), ''].map((t) => h('th', {}, t)))),
+        h('thead', {}, h('tr', {}, h('th', {}, h('input', { type: 'checkbox', title: 'Selecciona totes', checked: inscriptions.length > 0 && inscriptions.every((r) => selIds.has(r.id)), onchange: (e) => { inscriptions.forEach((r) => (e.target.checked ? selIds.add(r.id) : selIds.delete(r.id))); load(); } })), ['Participant', 'Tutor/a', 'Contacte', 'Setmanes', 'Casal', 'Total', 'Pagat', 'Pendent', 'Pagament', 'Contractació', 'Docs', 'Samarreta', 'Estat', ...(adminFilters.week ? ['Grup matí', 'Grup tarda', 'Avís de grup'] : []), ''].map((t) => h('th', {}, t)))),
         h('tfoot', {}, (() => {
           const sum = (f) => inscriptions.reduce((s, r) => s + (f(r) || 0), 0);
           const n = inscriptions.length;
@@ -1075,6 +1083,7 @@ async function adminListView() {
             ...(adminFilters.week ? [h('td', {}), h('td', {}), h('td', {})] : []), h('td', {}));
         })()),
         h('tbody', {}, inscriptions.map((r) => h('tr', { class: r.grup_o_amics ? 'row-grup' : '' },
+          h('td', {}, h('input', { type: 'checkbox', checked: selIds.has(r.id), onchange: (e) => { e.target.checked ? selIds.add(r.id) : selIds.delete(r.id); updateSel(); } })),
           h('td', {}, h('strong', {}, `${r.infant_cognoms}, ${r.infant_nom}`),
             r.grup_o_amics ? h('div', { class: 'small' }, chip(r.amics ? `Amics (${r.amics})` : 'Grup', 'warn')) : null),
           h('td', {}, `${r.tutor_nom} ${r.tutor_cognoms}`),
@@ -1097,7 +1106,7 @@ async function adminListView() {
     years.map((y) => h('option', { value: String(y), selected: String(y) === adminFilters.temporada }, String(y))));
   const numFilter = (key, label) => h('label', { class: 'field' }, label, h('input', { type: 'number', min: '0', max: '2100', value: adminFilters[key], oninput: (e) => { adminFilters[key] = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } }));
   mount(layout(h('div', {},
-    h('div', { class: 'spread' }, h('h1', {}, 'Inscripcions'), h('div', { class: 'row tight' }, weekLink, weekPdfLink, propostaBtn, exportLink)),
+    h('div', { class: 'spread' }, h('h1', {}, 'Inscripcions'), h('div', { class: 'row tight' }, selCount, selXlsxBtn, weekLink, weekPdfLink, propostaBtn, exportLink)),
     h('div', { class: 'card' }, h('div', { class: 'filters' },
       h('label', { class: 'field' }, 'Cerca (nom, DNI, correu)', h('input', { type: 'text', value: adminFilters.q, oninput: (e) => { adminFilters.q = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } })),
       sel('week', 'Setmana', cat.weeks.map((w) => [w.id, w.label])),

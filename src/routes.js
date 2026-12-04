@@ -473,6 +473,16 @@ export function buildRoutes(d) {
     });
   });
 
+  add('GET', '/api/admin/export-seleccio.xlsx', 'admin', async (ctx) => {
+    const ids = String(ctx.query.ids ?? '').split(',').map((x) => x.trim()).filter(isUuid).slice(0, 5000);
+    if (!ids.length) throw new HttpError(400, 'no_selection', 'Cal seleccionar almenys una inscripció');
+    const buf = await insc.selectionXlsx(ids);
+    await act(ctx, 'admin.export', { seleccio: ids.length });
+    ctx.send(200, buf, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="seleccio-${new Date().toISOString().slice(0, 10)}.xlsx"`,
+    });
+  });
   add('GET', '/api/admin/export.csv', 'admin', async (ctx) => {
     const csv = await insc.csvExport(ctx.query);
     await act(ctx, 'admin.export', { filters: Object.keys(ctx.query) });
