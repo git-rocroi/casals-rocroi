@@ -1,5 +1,8 @@
 // English translation (families). Key = Catalan text as it appears in the code.
 export const EN = {
+    " (plena)": " (full)",
+    "places lliures": "places left",
+
     "Casals, setmanes i dinar": "Camps, weeks and lunch",
     "Tria les setmanes, el tipus de casal i el servei de dinar. Les setmanes tancades (dijous anterior a les 00:00) no es poden modificar.": "Choose the weeks, the camp type and the lunch service. Closed weeks (the Thursday before, at 00:00) can no longer be changed.",
     "Revisa les setmanes i els serveis que has triat al pas de Logística. Pots generar un pressupost i acceptar-lo per fixar el preu.": "Check the weeks and services you chose in the Logistics step. You can generate a quote and accept it to fix the price.",

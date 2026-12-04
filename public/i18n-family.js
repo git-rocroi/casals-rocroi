@@ -2,6 +2,9 @@
 // Clau = text en català tal com apareix al codi. L'administració no es tradueix (sempre català).
 export const FAMILY = {
   es: {
+    " (plena)": " (completa)",
+    "places lliures": "plazas libres",
+
     "Casals, setmanes i dinar": "Campamentos, semanas y comedor",
     "Tria les setmanes, el tipus de casal i el servei de dinar. Les setmanes tancades (dijous anterior a les 00:00) no es poden modificar.": "Elige las semanas, el tipo de campamento y el servicio de comedor. Las semanas cerradas (jueves anterior a las 00:00) ya no se pueden modificar.",
     "Revisa les setmanes i els serveis que has triat al pas de Logística. Pots generar un pressupost i acceptar-lo per fixar el preu.": "Revisa las semanas y los servicios elegidos en el paso de Logística. Puedes generar un presupuesto y aceptarlo para fijar el precio.",

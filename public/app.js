@@ -102,7 +102,7 @@ const go = (hash) => {
 // ---------------------------------------------------------------- disseny general
 function layout(content, { wide = false } = {}) {
   const u = state.user;
-  const links = !u ? [] : u.role === 'admin' ? [['#/admin', t(t('Inscripcions'))], ['#/admin/tarifes', t('Tarifes i configuració')], ['#/admin/codis', 'Codis de descompte'], ['#/admin/audit', t('Auditoria')]] : [['#/', t(t('Les meves inscripcions'))], ['#/account', t('El meu compte')]];
+  const links = !u ? [] : u.role === 'admin' ? [['#/admin', t(t('Inscripcions'))], ['#/admin/tarifes', t('Tarifes i configuració')], ['#/admin/codis', 'Codis de descompte'], ['#/admin/places', 'Places per setmana'], ['#/admin/audit', t('Auditoria')]] : [['#/', t(t('Les meves inscripcions'))], ['#/account', t('El meu compte')]];
   const hash = (location.hash || '#/').split('?')[0];
   const activeHref = links.map(([href]) => href).filter((href) => hash === href || (href !== '#/' && hash.startsWith(href + '/'))).sort((x, y) => y.length - x.length)[0] ?? (hash.startsWith('#/i/') ? '#/' : null);
   const hero = !u && /^#\/(login|register|forgot|reset)/.test(hash)
@@ -222,9 +222,12 @@ function fWeeks(ctx, path, label, { req = false, hint, perWeekType = false, excl
   const rows = cat.weeks.filter((w) => !exclude.includes(w.id)).map((w) => {
     const on = arr.includes(w.id);
     const bloquejada = w.tancada && !ctx.isAdmin;
-    return h('label', { class: bloquejada ? 'muted' : '' },
-      h('input', { type: 'checkbox', checked: on, disabled: bloquejada, onchange: (e) => toggle(w.id, e.target.checked) }),
-      w.label, bloquejada ? t(' (tancada)') : '',
+    const plena = w.places_max !== null && w.places_max !== undefined && w.places_ocupades >= w.places_max && !on;
+    const desactivada = bloquejada || (plena && !ctx.isAdmin);
+    const lliures = w.places_max !== null && w.places_max !== undefined ? Math.max(0, w.places_max - w.places_ocupades) : null;
+    return h('label', { class: desactivada ? 'muted' : '' },
+      h('input', { type: 'checkbox', checked: on, disabled: desactivada, onchange: (e) => toggle(w.id, e.target.checked) }),
+      w.label, bloquejada ? t(' (tancada)') : plena ? t(' (plena)') : lliures !== null && !ctx.isAdmin ? ` (${lliures} ${t('places lliures')})` : '',
       perWeekType && on ? h('select', {
         title: 'Tipus de casal per a aquesta setmana',
         onchange: (e) => {
@@ -1259,6 +1262,23 @@ async function adminDetailView(id) {
     alertBox, box), { wide: true }));
 }
 
+async function placesView() {
+  const { weeks } = await api('GET', '/api/admin/places');
+  const inputs = weeks.map((w) => ({ id: w.id, input: h('input', { type: 'number', min: '0', max: '9999', step: '1', value: w.max ?? '', placeholder: 'sense límit', style: 'width:8em' }) }));
+  const save = async () => {
+    const places = Object.fromEntries(inputs.map((x) => [x.id, x.input.value === '' ? null : Number(x.input.value)]));
+    try { await api('PUT', '/api/admin/places', { places }); toast('Places desades'); location.reload(); } catch (e) { toast(e.message, true); }
+  };
+  mount(layout(h('div', {},
+    h('div', { class: 'spread' }, h('h1', {}, 'Places per setmana'), h('a', { href: '#/admin' }, '← Llista')),
+    h('div', { class: 'card' },
+      h('p', { class: 'small muted' }, 'Places màximes per setmana (infants amb inscripció enviada). Buit = sense límit. Quan una setmana és plena, les famílies no la poden afegir; l\'administració sí.'),
+      h('div', { class: 'tablewrap' }, h('table', { class: 'grid' },
+        h('thead', {}, h('tr', {}, ['Setmana', 'Ocupades', 'Màxim'].map((x) => h('th', {}, x)))),
+        h('tbody', {}, weeks.map((w, i) => h('tr', {}, h('td', {}, w.label), h('td', { class: 'num' }, String(w.ocupades)), h('td', {}, inputs[i].input)))))),
+      h('p', {}, h('button', { class: 'accent', onclick: save }, 'Desa les places')))), { wide: true }));
+}
+
 async function codisView() {
   const { codis } = await api('GET', '/api/admin/codis');
   const pct = h('select', {}, [10, 15, 20, 25, 50].map((x) => h('option', { value: String(x) }, `${x} %`)));
@@ -1502,6 +1522,7 @@ async function render() {
       if (path === '/admin/audit') return await auditView();
       if (path === '/admin/tarifes') return await tariffsView();
       if (path === '/admin/codis') return await codisView();
+      if (path === '/admin/places') return await placesView();
       if ((m = /^\/admin\/i\/([0-9a-f-]{36})$/.exec(path))) return await adminDetailView(m[1]);
       return go('#/admin');
     }

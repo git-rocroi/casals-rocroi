@@ -168,6 +168,11 @@ Cap dada de negoci està fixada al codi: l'admin pot canviar des de `#/admin/tar
 - **Més de 5 setmanes**: la taula de preus té els totals per a 1..m setmanes. Per a més setmanes, cada setmana extra costa l'increment de la darrera setmana de la taula (p. ex. amb m = 5: preu(5) − preu(4)), i aquest increment no es torna a reduir. Exemple: 4 setmanes 400 €, 5 setmanes 480 € (increment 80 €): 6 setmanes 560 €, 7 setmanes 640 €.
 - **Grups**: màxim **6** infants per grup si tenen de **4 a 6 anys** (els més petits necessiten més atenció); **10** per a la resta. El grup és de la mateixa edat exacta.
 
+## Places per setmana
+- L'admin fixa el **màxim de places per setmana** a `#/admin/places` (buit = sense límit). Compta els infants amb inscripció **enviada** de la temporada que tenen aquella setmana (matí o tarda).
+- Quan una setmana és plena, la família no la pot afegir (el calendari la mostra com «plena» i el servidor no ho permet). Les setmanes que ja tenia la família es mantenen. L'admin sí que pot afegir-les.
+- El calendari mostra les places lliures a cada setmana.
+
 ## Proves
 - `npm test` (`node --test`): tests de l'API, de tarifes, de grups, de correu, de baixes i del tancament de setmanes.
 - Per a la prova de la interfície, arrencar el servidor amb una carpeta de dades temporal (`STORAGE_DIR`) i una clau de prova; no fer-la servir amb dades reals.
@@ -177,7 +182,6 @@ Cap dada de negoci està fixada al codi: l'admin pot canviar des de `#/admin/tar
 - Dies per setmana (1 dia 50 %, 2 dies 60 %, 3 dies 80 %, 4 o més 100 %), editable des de l'admin.
 - Samarreta extra per a 4 o més setmanes amb avís a l'admin; menú halal (+8 €, només amb dinar); factura opcional amb text editable; grup només de tarda.
 - Pagament en efectiu marcat per l'admin; pujada del comprovant de transferència o Bizum als documents del tutor; exportació a Excel de la selecció d'inscripcions.
-- Places màximes globals i per casal.
 - Segona inscripció del mateix infant (hereta tutor, documents i dades).
 - Document de condicions legals (pendent de Jaume).
 - Memòria per temporada (no urgent).

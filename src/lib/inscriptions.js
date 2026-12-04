@@ -409,6 +409,18 @@ export function createInscriptionService({ store, cry, catalog, config, settings
         if (tancades.length) {
           throw new HttpError(409, 'closed', `Les inscripcions per a ${tancades.map((w) => w.label).join(', ')} ja estan tancades (es tanquen el dijous anterior a les 00:00). Contacta amb l'organització.`);
         }
+        // setmanes noves: no es pot afegir-les si ja no hi ha places
+        const abans = weeksOfCal(before.calendar);
+        const noves = [...weeksOfCal(next.calendar)].filter((w) => !abans.has(w));
+        if (noves.length) {
+          const cap = await placesConfig();
+          const occ = await occupancy();
+          const plenes = noves.filter((w) => cap[w] !== undefined && (occ[w] ?? 0) >= cap[w]);
+          if (plenes.length) {
+            const labels = plenes.map((w) => catalog.weeks.find((x) => x.id === w)?.label ?? w);
+            throw new HttpError(409, 'plena', `Places esgotades per a ${labels.join(', ')}. Contacta amb l'organització.`);
+          }
+        }
       }
 
       // consentiments: només els pot donar/retirar el tutor; es registra timestamp + IP
@@ -862,6 +874,45 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     }).then(({ rec, dec }) => ({ inscription: toApi(rec, dec, actor) }));
   }
 
+  // ---------- places per setmana ----------
+  const weeksOfCal = (cal) => new Set([...(cal?.setmanes_mati ?? []), ...(cal?.setmanes_tarda ?? [])]);
+
+  async function placesConfig() {
+    const { places } = await store.readJSON(store.files.places, { places: {} });
+    return places ?? {};
+  }
+
+  /** Places ocupades per setmana: infants amb inscripció enviada de la temporada (matí o tarda). */
+  async function occupancy() {
+    await ensureIndex();
+    const occ = {};
+    for (const e of index.values()) {
+      const s = e.summary;
+      if (s.status !== 'submitted' || s.temporada !== catalog.year) continue;
+      for (const w of new Set([...(s.setmanes_mati ?? []), ...(s.setmanes_tarda ?? [])])) occ[w] = (occ[w] ?? 0) + 1;
+    }
+    return occ;
+  }
+
+  async function placesInfo() {
+    const [cap, occ] = await Promise.all([placesConfig(), occupancy()]);
+    return catalog.weeks.map((w) => ({ id: w.id, label: w.label, max: cap[w.id] ?? null, ocupades: occ[w.id] ?? 0 }));
+  }
+
+  async function setPlaces(map, actor) {
+    if (actor.role !== 'admin') throw new HttpError(403, 'forbidden', 'Només l\'administració pot canviar les places');
+    const clean = {};
+    for (const w of catalog.weeks) {
+      const v = map?.[w.id];
+      if (v === null || v === undefined || v === '') continue;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0 || n > 9999) throw new HttpError(400, 'bad_places', `Places no vàlides per a ${w.label}`);
+      clean[w.id] = n;
+    }
+    await store.update(store.files.places, { places: {} }, (cur) => { cur.places = clean; });
+    return placesInfo();
+  }
+
   // ---------- baixes per dies ----------
   const addDays = (iso, n) => new Date(Date.parse(iso) + n * 86400000).toISOString().slice(0, 10);
   const weekOf = (date) => catalog.weeks.find((w) => w.start <= date && date <= w.end);
@@ -1276,7 +1327,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   return {
     internals: { mutate, get, economy, docState, requiredDocs, docsComplete, toForm },
     create, get, patch, submit, removeInscription, listForUser, listAll, seasons, toApi, cancelDays, removeBaixa,
-    listCodes, createCode, setCodeActive, applyCode, removeCode, setSubvencio, proposeGroupsFor, applyGroups,
+    listCodes, createCode, setCodeActive, applyCode, removeCode, setSubvencio, placesInfo, setPlaces, proposeGroupsFor, applyGroups,
     warmIndex: ensureIndex, invalidateIndex, rankOf,
     uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry, markNotified, setLang, previousDocs, importPreviousDocs,
     zipForInscription, exportUserData, deleteUserData, csvExport, weeklyExport,

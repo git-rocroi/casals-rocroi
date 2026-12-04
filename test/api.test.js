@@ -1043,3 +1043,32 @@ test('subvenció: l\'admin en assigna 75 % o 100 %; la família paga la part que
   const other = await newTutor('subv-altre@test.cat');
   assert.equal((await other.call('GET', `/api/inscriptions/${id}/justificant-subvencio`)).status, 404);
 });
+
+test('places per setmana: una setmana plena no es pot afegir (la família); l\'admin la pot obrir; només l\'admin canvia les places', async () => {
+  const W = validForm().calendar.setmanes_mati[0];
+  await readyFamily('places-a@test.cat');
+  await readyFamily('places-b@test.cat'); // ja tenen W: ocupació >= 2
+  // només l'admin canvia les places
+  const tut = await newTutor('places-tut@test.cat');
+  assert.equal((await tut.call('PUT', '/api/admin/places', { places: { [W]: 1 } })).status, 403);
+  assert.equal((await adminJar.call('PUT', '/api/admin/places', { places: { [W]: 1.5 } })).status, 400);
+  assert.equal((await adminJar.call('PUT', '/api/admin/places', { places: { [W]: 1 } })).status, 200);
+  try {
+    const cat = (await tut.call('GET', '/api/catalog')).data;
+    const w = cat.weeks.find((x) => x.id === W);
+    assert.equal(w.places_max, 1);
+    assert.ok(w.places_ocupades >= 2);
+    // nova família: no pot afegir W perquè ja és plena
+    const t = await newTutor('places-c@test.cat');
+    const id = (await t.call('POST', '/api/inscriptions', {})).data.inscription.id;
+    const r = await t.call('PATCH', `/api/inscriptions/${id}`, validForm());
+    assert.equal(r.status, 409, JSON.stringify(r.data));
+    assert.equal(r.data.error.code, 'plena');
+  } finally {
+    // obrir de nou les places (per no afectar la resta de tests)
+    assert.equal((await adminJar.call('PUT', '/api/admin/places', { places: { [W]: null } })).status, 200);
+  }
+  const t2 = await newTutor('places-d@test.cat');
+  const id2 = (await t2.call('POST', '/api/inscriptions', {})).data.inscription.id;
+  assert.equal((await t2.call('PATCH', `/api/inscriptions/${id2}`, validForm())).status, 200);
+});

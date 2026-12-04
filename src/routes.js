@@ -58,7 +58,7 @@ export function buildRoutes(d) {
   add('GET', '/api/catalog', 'public', async (ctx) => {
     ctx.json(200, {
       year: catalog.year,
-      weeks: catalog.weeks.map((w) => ({ ...w, tancada: weekIsClosed(w, todayISO()) })),
+      weeks: (await insc.placesInfo()).map((p, i) => ({ ...catalog.weeks[i], tancada: weekIsClosed(catalog.weeks[i], todayISO()), places_max: p.max, places_ocupades: p.ocupades })),
       casal_types: catalog.casal_types,
       casal_types_all: catalog.casal_types_all,
       shirt_sizes: catalog.shirt_sizes,
@@ -299,6 +299,13 @@ export function buildRoutes(d) {
     }
     delete r.mail;
     ctx.json(200, r);
+  });
+  add('GET', '/api/admin/places', 'admin', async (ctx) => ctx.json(200, { weeks: await insc.placesInfo() }));
+  add('PUT', '/api/admin/places', 'admin', async (ctx) => {
+    const body = await ctx.body();
+    const weeks = await insc.setPlaces(body?.places, ctx.user);
+    await act(ctx, 'places.set', {});
+    ctx.json(200, { weeks });
   });
   add('GET', '/api/admin/codis', 'admin', async (ctx) => ctx.json(200, await insc.listCodes()));
   add('POST', '/api/admin/codis', 'admin', async (ctx) => {

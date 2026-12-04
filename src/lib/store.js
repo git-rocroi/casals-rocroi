@@ -61,6 +61,7 @@ export async function createStore(root) {
     sessions: path.join(dirs.data, 'sessions.json'),
     audit: path.join(dirs.data, 'audit_log.jsonl'),
     codes: path.join(dirs.data, 'codis.json'),
+    places: path.join(dirs.data, 'places.json'),
   };
 
   async function readJSON(file, def) {
