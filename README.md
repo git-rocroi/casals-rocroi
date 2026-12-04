@@ -63,7 +63,7 @@ Opcional. Omple `GOOGLE_CLIENT_ID/SECRET` i/o `FACEBOOK_APP_ID/SECRET` i registr
 ## Regles de negoci implementades
 
 - Dinars = setmanes × 48 € + dies solts × 11 € (els dies dins d'una setmana completa s'ignoren automàticament).
-- Descompte monoparental 10 %: s'aplica **només quan l'admin valida el document**; l'admin pot fixar un % manual (germans…).
+- Descomptes sobre el preu del casal (ver «Descomptes» més avall): monoparental, germans i codis. Només s'aplica el més alt entre el codi i els familiars.
 - Pendent = total − suma dels pagaments (fins a 11). Admin: exportació CSV compatible amb Excel (`;`, coma decimal, BOM) i ZIP per participant.
 
 ## Setmanes automàtiques (no cal tocar res cada any)
@@ -143,3 +143,39 @@ Cap dada de negoci està fixada al codi: l'admin pot canviar des de `#/admin/tar
 - **Extres** (samarreta, material, menús…): preu fix per inscripció o per setmana de casal; les famílies els poden afegir al pressupost. No entren a la base del descompte monoparental.
 - **Regla de la temporada** (dates MM-DD d'inici i final, que defineixen la primera i l'última setmana). No es pot canviar si hi ha pressupostos acceptats.
 - **Dades de l'organització** (fiscals, IBAN, IVA, textos) i **servidor de correu SMTP** (la contrasenya es desa xifrada; si no n'hi ha, es fan servir les variables SMTP_* del `.env`).
+
+## Descomptes
+- **Monoparental 10 %**: només quan l'admin valida el document (un de sol per família, compartit per tots els germans).
+- **Germans 10 %**: a partir del segon germà elegible. Els germans es detecten automàticament, però el tutor ha de confirmar-ho a l'alta del segon infant (els cosins i altres infants no compten). Només té descompte si el germà fa el casal de dia sencer.
+- **Monoparental + germans 20 %** (els dos descomptes sumats).
+- Els descomptes familiars només s'apliquen al **preu del casal** (no als dinars ni als extres).
+- **Codis de descompte** (10, 15, 20, 25 o 50 %): l'admin els genera a `#/admin/codis` i els pot desactivar. La família els aplica al pas de contractació, abans de generar el pressupost. Són per a tothom i tenen usos il·limitats. L'admin els pot treure d'una inscripció des de la fitxa (per mal ús o error).
+- **Regla**: el codi i els descomptes familiars **no s'acumulen**; s'aplica només el més alt dels dos.
+
+## Subvencions i justificant
+- L'admin assigna una subvenció a la fitxa de la inscripció: **100 %** (amb certificat de serveis socials) o **75 %** (la família paga el 25 %).
+- L'economia (pendent de pagament, pressupost i factura) només compta la part que paga la família.
+- El **justificant de subvenció** (Word) s'omple amb la plantilla de l'organització (`config/templates/justificant-subvencio-2027.docx`) amb les dades de la inscripció. Es descarrega des de la fitxa de l'admin i des del pas de contractació de la família, sempre amb un pressupost acceptat.
+- El camp «Total pagat» del justificant és **només la part de la família** (0 € amb el 100 %, el 25 % del preu amb el 75 %). Aquesta regla és a `src/lib/subsidy-rules.js` (`total_pagat: 'part_familia'`). Si cal mostrar el preu total, canviar-ho a `'preu_total'`.
+- Subvenció i codi no es poden canviar amb un pressupost acceptat: cal anul·lar-lo primer. Qualsevol canvi de preu deixa els pressupostos oberts com a substituïts.
+
+## Calendari i tancament de setmanes
+- Les setmanes, el tipus de casal i el dinar es trien al **pas 3 (Logística)**. El pas 6 (Contractació) només revisa el calendari i genera el pressupost.
+- **Tancament**: cada setmana es tanca el **dijous anterior a les 00:00** (hora de Madrid). Després d'aquest moment la família no pot afegir, treure ni canviar aquella setmana (el calendari la mostra desactivada, «tancada»). L'admin sí que la pot modificar.
+- La data de tancament de cada setmana és el camp `tanca` del catàleg (`src/lib/calendar.js`).
+
+## Proves
+- `npm test` (`node --test`): tests de l'API, de tarifes, de grups, de correu, de baixes i del tancament de setmanes.
+- Per a la prova de la interfície, arrencar el servidor amb una carpeta de dades temporal (`STORAGE_DIR`) i una clau de prova; no fer-la servir amb dades reals.
+- En una prova sense dades reals, és recomanable provar la contractació completa: dades, documents, calendari (pas 3), codi, pressupost, acceptació, pagament, alta, factura i justificant.
+
+## Pendent (encara no implementat)
+- Descompte de la 6a setmana i següents (pendent de confirmar l'import exacte).
+- Grups de 6 per als infants petits i de 10 per a la resta (pendent de definir què són els «petits»: edat o tipus de casal).
+- Dies per setmana (1 dia 50 %, 2 dies 60 %, 3 dies 80 %, 4 o més 100 %), editable des de l'admin.
+- Samarreta extra per a 4 o més setmanes amb avís a l'admin; menú halal (+8 €, només amb dinar); factura opcional amb text editable; grup només de tarda.
+- Pagament en efectiu marcat per l'admin; pujada del comprovant de transferència o Bizum als documents del tutor; exportació a Excel de la selecció d'inscripcions.
+- Places màximes globals i per casal.
+- Segona inscripció del mateix infant (hereta tutor, documents i dades).
+- Document de condicions legals (pendent de Jaume).
+- Memòria per temporada (no urgent).
