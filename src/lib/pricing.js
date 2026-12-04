@@ -145,6 +145,7 @@ export const origenTxt = (o) => ({
   monoparental: ' (família monoparental)',
   germans: ' (germans al campus)',
   'monoparental+germans': ' (família monoparental i germans)',
+  codi: ' (codi de descompte)',
 }[o] ?? '');
 
 /**
@@ -181,8 +182,16 @@ export function computeEconomy(rec, catalog, refDate, rank = -1) {
     pct = dteOverride;
     dteOrigen = 'admin';
   } else {
-    pct = (mono ? T.discounts.monoparental_percent : 0) + (germans ? (T.discounts.germans_percent ?? 10) : 0);
-    dteOrigen = mono && germans ? 'monoparental+germans' : mono ? 'monoparental' : germans ? 'germans' : 'cap';
+    // descomptes familiars (germans, monoparental) i codi: s'aplica només el més alt
+    const familiar = (mono ? T.discounts.monoparental_percent : 0) + (germans ? (T.discounts.germans_percent ?? 10) : 0);
+    const codi = rec.codi?.pct ?? 0;
+    if (codi > familiar) {
+      pct = codi;
+      dteOrigen = 'codi';
+    } else {
+      pct = familiar;
+      dteOrigen = mono && germans ? 'monoparental+germans' : mono ? 'monoparental' : germans ? 'germans' : 'cap';
+    }
   }
   // els descomptes només s'apliquen al preu del casal (sense dinars, extres ni la combinació tot el dia)
   const base = preuCasal - combo;

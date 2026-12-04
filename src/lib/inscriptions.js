@@ -768,6 +768,64 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     return res;
   }
 
+  // ---------- codis de descompte ----------
+  const CODE_PCTS = [10, 15, 20, 25, 50];
+  const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const randomCode = () => {
+    const bytes = crypto.randomBytes(8);
+    const s = [...bytes].map((b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
+    return `${s.slice(0, 4)}-${s.slice(4)}`;
+  };
+
+  async function listCodes() {
+    const { codis } = await store.readJSON(store.files.codes, { codis: [] });
+    return { codis: [...codis].sort((a, b) => b.created_at.localeCompare(a.created_at)) };
+  }
+
+  async function createCode(pct, actor) {
+    if (actor.role !== 'admin') throw new HttpError(403, 'forbidden', 'Només l\'administració pot generar codis');
+    const p = Number(pct);
+    if (!CODE_PCTS.includes(p)) throw new HttpError(400, 'bad_pct', 'Percentatge no vàlid');
+    return store.update(store.files.codes, { codis: [] }, (cur) => {
+      let codi;
+      do { codi = randomCode(); } while (cur.codis.some((x) => x.codi === codi));
+      const nou = { codi, pct: p, actiu: true, created_at: new Date().toISOString(), created_by: actor.id };
+      cur.codis.push(nou);
+      return nou;
+    });
+  }
+
+  async function setCodeActive(codi, actiu, actor) {
+    if (actor.role !== 'admin') throw new HttpError(403, 'forbidden', 'Només l\'administració pot modificar codis');
+    return store.update(store.files.codes, { codis: [] }, (cur) => {
+      const c = cur.codis.find((x) => x.codi === String(codi).toUpperCase());
+      if (!c) throw notFound();
+      c.actiu = !!actiu;
+      return c;
+    });
+  }
+
+  /** La família aplica un codi a la inscripció. El codi es pot usar tantes vegades com calgui. */
+  async function applyCode(id, codi, actor) {
+    const cod = String(codi ?? '').trim().toUpperCase();
+    const { codis } = await store.readJSON(store.files.codes, { codis: [] });
+    const c = codis.find((x) => x.codi === cod);
+    if (!c || !c.actiu) throw new HttpError(400, 'bad_code', 'El codi no és vàlid o ja no està actiu');
+    return mutate(id, actor, async (rec, dec) => {
+      rec.codi = { codi: c.codi, pct: c.pct, aplicat_at: new Date().toISOString(), aplicat_per: actor.id };
+      return { rec, dec };
+    }).then(({ rec, dec }) => ({ inscription: toApi(rec, dec, actor) }));
+  }
+
+  /** L'administració treu el codi d'una inscripció (per mal ús o error). */
+  async function removeCode(id, actor) {
+    if (actor.role !== 'admin') throw new HttpError(403, 'forbidden', 'Només l\'administració pot treure codis');
+    return mutate(id, actor, async (rec, dec) => {
+      delete rec.codi;
+      return { rec, dec };
+    }).then(({ rec, dec }) => ({ inscription: toApi(rec, dec, actor) }));
+  }
+
   // ---------- baixes per dies ----------
   const addDays = (iso, n) => new Date(Date.parse(iso) + n * 86400000).toISOString().slice(0, 10);
   const weekOf = (date) => catalog.weeks.find((w) => w.start <= date && date <= w.end);
@@ -1181,7 +1239,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
 
   return {
     internals: { mutate, get, economy, docState, requiredDocs, docsComplete, toForm },
-    create, get, patch, submit, removeInscription, listForUser, listAll, seasons, toApi, cancelDays, removeBaixa, proposeGroupsFor, applyGroups,
+    create, get, patch, submit, removeInscription, listForUser, listAll, seasons, toApi, cancelDays, removeBaixa,
+    listCodes, createCode, setCodeActive, applyCode, removeCode, proposeGroupsFor, applyGroups,
     warmIndex: ensureIndex, invalidateIndex, rankOf,
     uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry, markNotified, setLang, previousDocs, importPreviousDocs,
     zipForInscription, exportUserData, deleteUserData, csvExport, weeklyExport,

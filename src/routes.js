@@ -299,6 +299,28 @@ export function buildRoutes(d) {
     delete r.mail;
     ctx.json(200, r);
   });
+  add('GET', '/api/admin/codis', 'admin', async (ctx) => ctx.json(200, await insc.listCodes()));
+  add('POST', '/api/admin/codis', 'admin', async (ctx) => {
+    const body = await ctx.body();
+    const r = await insc.createCode(body?.pct, ctx.user);
+    await act(ctx, 'codi.crear', { codi: r.codi, pct: r.pct });
+    ctx.json(201, r);
+  });
+  add('POST', '/api/admin/codis/:codi/actiu', 'admin', async (ctx) => {
+    const body = await ctx.body();
+    const r = await insc.setCodeActive(ctx.params.codi, body?.actiu === true, ctx.user);
+    await act(ctx, 'codi.actiu', { codi: r.codi, actiu: r.actiu });
+    ctx.json(200, r);
+  });
+  add('POST', '/api/inscriptions/:id/codi', 'user', async (ctx) => {
+    const body = await ctx.body();
+    ctx.json(200, await insc.applyCode(ctx.params.id, body?.codi, actorOf(ctx)));
+  });
+  add('DELETE', '/api/inscriptions/:id/codi', 'admin', async (ctx) => {
+    const r = await insc.removeCode(ctx.params.id, actorOf(ctx));
+    await act(ctx, 'codi.treure', { inscription_id: ctx.params.id });
+    ctx.json(200, r);
+  });
   add('DELETE', '/api/inscriptions/:id/baixes/:date', 'user', async (ctx) => {
     const r = await insc.removeBaixa(ctx.params.id, ctx.params.date, actorOf(ctx));
     await act(ctx, 'inscription.baixa_eliminada', { inscription_id: ctx.params.id, date: ctx.params.date });
