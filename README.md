@@ -164,14 +164,16 @@ Cap dada de negoci està fixada al codi: l'admin pot canviar des de `#/admin/tar
 - **Tancament**: cada setmana es tanca el **dijous anterior a les 00:00** (hora de Madrid). Després d'aquest moment la família no pot afegir, treure ni canviar aquella setmana (el calendari la mostra desactivada, «tancada»). L'admin sí que la pot modificar.
 - La data de tancament de cada setmana és el camp `tanca` del catàleg (`src/lib/calendar.js`).
 
+## Preus per nombre de setmanes i grups
+- **Més de 5 setmanes**: la taula de preus té els totals per a 1..m setmanes. Per a més setmanes, cada setmana extra costa l'increment de la darrera setmana de la taula (p. ex. amb m = 5: preu(5) − preu(4)), i aquest increment no es torna a reduir. Exemple: 4 setmanes 400 €, 5 setmanes 480 € (increment 80 €): 6 setmanes 560 €, 7 setmanes 640 €.
+- **Grups**: màxim **6** infants per grup si tenen de **4 a 6 anys** (els més petits necessiten més atenció); **10** per a la resta. El grup és de la mateixa edat exacta.
+
 ## Proves
 - `npm test` (`node --test`): tests de l'API, de tarifes, de grups, de correu, de baixes i del tancament de setmanes.
 - Per a la prova de la interfície, arrencar el servidor amb una carpeta de dades temporal (`STORAGE_DIR`) i una clau de prova; no fer-la servir amb dades reals.
 - En una prova sense dades reals, és recomanable provar la contractació completa: dades, documents, calendari (pas 3), codi, pressupost, acceptació, pagament, alta, factura i justificant.
 
 ## Pendent (encara no implementat)
-- Descompte de la 6a setmana i següents (pendent de confirmar l'import exacte).
-- Grups de 6 per als infants petits i de 10 per a la resta (pendent de definir què són els «petits»: edat o tipus de casal).
 - Dies per setmana (1 dia 50 %, 2 dies 60 %, 3 dies 80 %, 4 o més 100 %), editable des de l'admin.
 - Samarreta extra per a 4 o més setmanes amb avís a l'admin; menú halal (+8 €, només amb dinar); factura opcional amb text editable; grup només de tarda.
 - Pagament en efectiu marcat per l'admin; pujada del comprovant de transferència o Bizum als documents del tutor; exportació a Excel de la selecció d'inscripcions.

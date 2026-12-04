@@ -59,12 +59,15 @@ test('la tarifa depèn de la data: Pre SS fins l\'1 d\'abril, PROMO fins al 12 d
   assert.equal(computeEconomy(withTier(r, 'pre_ss'), catalog, '2026-07-01').tarifa_manual, true);
 });
 
-test('més de 5 setmanes: blocs de 5 + resta; tipus sense tarifa marca pendents', () => {
-  assert.equal(bundlePrice([10, 19, 27, 34, 40], 7), 4000 + 1900);
-  assert.equal(bundlePrice([10, 19, 27, 34, 40], 10), 8000);
+test('més de 5 setmanes: cada setmana extra costa l\'increment de la 5a (40-34=6) sense tornar-lo a reduir; tipus sense tarifa marca pendents', () => {
+  assert.equal(bundlePrice([10, 19, 27, 34, 40], 5), 4000);
+  assert.equal(bundlePrice([10, 19, 27, 34, 40], 6), 4000 + 600);
+  assert.equal(bundlePrice([10, 19, 27, 34, 40], 7), 4000 + 2 * 600);
+  assert.equal(bundlePrice([10, 19, 27, 34, 40], 10), 4000 + 5 * 600);
   assert.equal(bundlePrice([10, null, 27], 2), null);
   const six = computeEconomy(withTier(rec({ tipus_casal: 'MATÍ C.ESPORTIU', setmanes_mati: W(6) }), 'pvp'), catalog, '2026-07-01');
-  assert.equal(six.valor_total, XLS.mati.esportiu_estiu.pvp[4] + XLS.mati.esportiu_estiu.pvp[0]);
+  const pv = XLS.mati.esportiu_estiu.pvp;
+  assert.equal(six.valor_total, pv[4] + (pv[4] - pv[3]));
   const sc = computeEconomy(rec({ tipus_casal: 'SUMMER CAMP', setmanes_mati: W(2) }), catalog, '2026-07-01');
   assert.equal(sc.tarifes_pendents, true);
   assert.equal(sc.valor_total, 0);

@@ -13,9 +13,19 @@ test('12 infants de 9 anys fan dos grups de 6', () => {
   assert.deepEqual(p.groups.map((g) => g.code), ['M09A', 'M09B']);
 });
 
-test('7 infants de 9 anys es reparteixen 4 i 3 (equilibrat, màxim 6)', () => {
+test('7 infants de 9 anys caben en un sol grup (màxim 10 per a les edats que no són de 4 a 6 anys)', () => {
   const p = proposeGroups(nens(7, 9));
+  assert.deepEqual(p.groups.map((g) => g.ids.length), [7]);
+});
+
+test('de 4 a 6 anys el màxim és 6: 7 infants de 5 anys fan dos grups (4 i 3)', () => {
+  const p = proposeGroups(nens(7, 5));
   assert.deepEqual(p.groups.map((g) => g.ids.length).sort(), [3, 4]);
+});
+
+test('a partir de 7 anys el màxim és 10: 11 infants de 8 anys fan dos grups (6 i 5)', () => {
+  const p = proposeGroups(nens(11, 8));
+  assert.deepEqual(p.groups.map((g) => g.ids.length).sort((a, b) => b - a), [6, 5]);
 });
 
 test('edats diferents van a grups diferents, mai barrejades', () => {
@@ -44,8 +54,8 @@ test('amic de diferent edat genera avís', () => {
 });
 
 test('amic en un grup ple que no es pot moure genera avís de no ser al mateix grup', () => {
-  // 12 de 9 anys: dos grups de 6 plens. Els amics estan separats i cap grup té lloc.
-  const items = nens(12, 9, 'A');
+  // 20 de 9 anys: dos grups de 10 plens. Els amics estan separats i cap grup té lloc.
+  const items = nens(20, 9, 'A');
   items[0].amics = ['A12 Cognom'];
   const p = proposeGroups(items);
   assert.notEqual(p.codes.get(items[0].id).mati, p.codes.get(items[11].id).mati);

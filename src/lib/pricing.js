@@ -6,24 +6,22 @@ const eur = (c) => c / 100;
 export const acceptedQuote = (rec) => rec.contract?.quotes?.find((q) => q.status === 'acceptat') ?? null;
 
 /**
- * Preu (en cèntims) de n setmanes a partir d'una llista de preus per a 1..m setmanes (arr[0] = 1 setmana).
- * Per a n > m s'encadenen blocs de m setmanes i la resta (p. ex. 7 setmanes amb m=5: preu(5) + preu(2)).
+ * Preu (en cèntims) de n setmanes a partir d'una llista de preus totals per a 1..m setmanes (arr[0] = 1 setmana).
+ * Per a n > m, l'increment de la darrera setmana de la taula (preu(m) - preu(m-1)) es manté per a cada setmana
+ * següent, sense tornar-lo a reduir (p. ex. amb m=5: cada setmana a partir de la 6a costa preu(5) - preu(4)).
  * Retorna null si falta algun preu (tarifa no configurada).
  */
 export function bundlePrice(arr, n) {
   if (n <= 0) return 0;
   if (!Array.isArray(arr) || !arr.length) return null;
   const m = arr.length;
-  let rem = n;
-  let total = 0;
-  while (rem > 0) {
-    const k = Math.min(rem, m);
-    const p = arr[k - 1];
-    if (p === null || p === undefined || p === '') return null;
-    total += cents(p);
-    rem -= k;
-  }
-  return total;
+  const pm = arr[Math.min(n, m) - 1];
+  if (pm === null || pm === undefined || pm === '') return null;
+  if (n <= m) return cents(pm);
+  const prev = m >= 2 ? arr[m - 2] : 0;
+  if (m >= 2 && (prev === null || prev === undefined || prev === '')) return null;
+  const inc = cents(pm) - cents(prev);
+  return cents(pm) + (n - m) * inc;
 }
 
 /** Tarifa vigent en una data: la primera la data límit (inclosa) de la qual no s'ha superat; l'última no en té. */

@@ -1,9 +1,12 @@
 // Agrupació dels infants per setmana i torn (matí / tarda).
-// Regles: cada grup té com a màxim `max` infants (per defecte 6) i són de la mateixa edat exacta. Excepció: un amic d'un any més gran es posa al grup del gran.
+// Regles: cada grup té com a màxim 6 infants si són de 4 a 6 anys (els més petits necessiten més atenció) i 10 per a la resta. Són de la mateixa edat exacta. Excepció: un amic d'un any més gran es posa al grup del gran.
 // Els amics indicats pels tutors s'intenten posar al mateix grup. Qui no es pot agrupar genera un avís.
 // Funcions pures: no toquen disc ni dades; reben i retornen objectes simples.
 
-export const MAX_GRUP = 6;
+export const MAX_GRUP_PETIT = 6;
+export const MAX_GRUP_GRAN = 10;
+/** Màxim d'infants per grup segons l'edat: 6 per a 4-6 anys, 10 per a la resta. */
+export const maxPerEdat = (edat) => (edat >= 4 && edat <= 6 ? MAX_GRUP_PETIT : MAX_GRUP_GRAN);
 const TORNS = ['mati', 'tarda'];
 const LLETRA_TORN = { mati: 'M', tarda: 'T' };
 const TORN_TXT = { mati: 'matí', tarda: 'tarda' };
@@ -23,7 +26,7 @@ export function codiGrup(torn, edat, index) {
  * items: [{ id, nom, edat, mati, tarda, amics: [str] }]
  * Retorna { codes: Map(id -> { mati?, tarda? }), groups: [{ code, torn, edat, ids }], avisos: Map(id -> [text]) }
  */
-export function proposeGroups(items, { max = MAX_GRUP } = {}) {
+export function proposeGroups(items, { maxFor = maxPerEdat } = {}) {
   const codes = new Map();
   const groups = [];
   const porId = new Map(items.map((it) => [it.id, it]));
@@ -37,7 +40,7 @@ export function proposeGroups(items, { max = MAX_GRUP } = {}) {
     }
     for (const edat of [...byAge.keys()].sort((a, b) => a - b)) {
       const list = byAge.get(edat).sort((a, b) => normNom(a.nom).localeCompare(normNom(b.nom), 'ca'));
-      const n = Math.ceil(list.length / max);
+      const n = Math.ceil(list.length / maxFor(edat));
       let at = 0;
       for (let c = 0; c < n; c++) {
         const size = Math.floor(list.length / n) + (c < list.length % n ? 1 : 0);
@@ -69,13 +72,13 @@ export function proposeGroups(items, { max = MAX_GRUP } = {}) {
           const gB = grupDe(o.id, torn);
           if (!gA || !gB || gA === gB) continue;
           if (it.edat === o.edat) {
-            if (gB.ids.length < max) moure(it.id, torn, gB);
-            else if (gA.ids.length < max) moure(o.id, torn, gA);
+            if (gB.ids.length < maxFor(gB.edat)) moure(it.id, torn, gB);
+            else if (gA.ids.length < maxFor(gA.edat)) moure(o.id, torn, gA);
           } else {
             // un any de diferència: el petit s'uneix al grup del gran
             const [petit, gran] = it.edat < o.edat ? [it, o] : [o, it];
             const gGran = grupDe(gran.id, torn);
-            if (gGran && gGran.ids.length < max) moure(petit.id, torn, gGran);
+            if (gGran && gGran.ids.length < maxFor(gGran.edat)) moure(petit.id, torn, gGran);
           }
         }
       }
