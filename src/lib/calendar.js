@@ -41,12 +41,30 @@ export function buildWeeks(year, season = DEFAULT_SEASON) {
   const weeks = [];
   for (let mon = first, i = 1; mon <= last; mon = addDays(mon, 7), i++) {
     const fri = addDays(mon, 4);
-    weeks.push({ id: `w${String(i).padStart(2, '0')}`, start: iso(mon), end: iso(fri), label: weekLabel(mon, fri) });
+    weeks.push({ id: `w${String(i).padStart(2, '0')}`, start: iso(mon), end: iso(fri), label: weekLabel(mon, fri), tanca: iso(addDays(mon, -4)) });
   }
   return weeks;
 }
 
 /** Data d'avui (AAAA-MM-DD) a la zona horària indicada. */
+/** Una setmana es tanca el dijous anterior a les 00:00 (hora de Madrid): a partir d'aquell dia ja no es pot modificar. */
+export const weekIsClosed = (w, dateISO) => dateISO >= w.tanca;
+
+/** Setmanes del calendari que canvien entre `before` i `after` i que ja estan tancades. */
+export function closedWeeksChanged(before, after, weeks, dateISO) {
+  const ids = new Set();
+  const symDiff = (a = [], b = []) => [...a.filter((x) => !b.includes(x)), ...b.filter((x) => !a.includes(x))];
+  for (const k of ['setmanes_mati', 'setmanes_tarda', 'dinar_setmanes_completes']) for (const x of symDiff(before?.[k], after?.[k])) ids.add(x);
+  const tb = before?.tipus_per_setmana ?? {};
+  const ta = after?.tipus_per_setmana ?? {};
+  for (const k of new Set([...Object.keys(tb), ...Object.keys(ta)])) if (tb[k] !== ta[k]) ids.add(k);
+  for (const d of symDiff(before?.dinar_dies_concrets, after?.dinar_dies_concrets)) {
+    const w = weeks.find((x) => d >= x.start && d <= x.end);
+    if (w) ids.add(w.id);
+  }
+  return [...ids].map((id) => weeks.find((w) => w.id === id)).filter((w) => w && weekIsClosed(w, dateISO));
+}
+
 export function todayISO(tz = 'Europe/Madrid') {
   return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }

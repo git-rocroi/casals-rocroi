@@ -13,7 +13,7 @@ import { ACOLLIDA_DIES } from './schema.js';
 import { buildXlsx } from './xlsx.js';
 import { sheetsToPdf } from './pdf.js';
 import { proposeGroups, avisosAmics } from './grouping.js';
-import { todayISO } from './calendar.js';
+import { todayISO, closedWeeksChanged } from './calendar.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 /**
@@ -43,7 +43,7 @@ const slug = (s) =>
     .replace(/^_+|_+$/g, '')
     .slice(0, 40) || 'x';
 
-export function createInscriptionService({ store, cry, catalog, config, settings, today = () => todayISO(config.timezone) }) {
+export function createInscriptionService({ store, cry, catalog, config, settings, today = () => todayISO(config.timezone), closingDate = () => today() }) {
   const dir = store.dirs.inscriptions;
   const isExpired = (m) => !!(m?.expires_at && m.expires_at < today());
 
@@ -404,6 +404,12 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       const next = sanitizeForm(body, before, catalog, { isAdmin, userEmail: owner.email });
       const changed = [];
       for (const sec of Object.keys(next)) if (JSON.stringify(next[sec]) !== JSON.stringify(before[sec])) changed.push(sec);
+      if (!isAdmin && changed.includes('calendar')) {
+        const tancades = closedWeeksChanged(before.calendar, next.calendar, catalog.weeks, closingDate());
+        if (tancades.length) {
+          throw new HttpError(409, 'closed', `Les inscripcions per a ${tancades.map((w) => w.label).join(', ')} ja estan tancades (es tanquen el dijous anterior a les 00:00). Contacta amb l'organització.`);
+        }
+      }
 
       // consentiments: només els pot donar/retirar el tutor; es registra timestamp + IP
       if (!isAdmin && body?.consents && typeof body.consents === 'object') {

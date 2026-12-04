@@ -1,5 +1,7 @@
 // English translation (families). Key = Catalan text as it appears in the code.
 export const EN = {
+    " (tancada)": " (closed)",
+
     "Tens un codi de descompte?": "Do you have a discount code?",
     "Codi aplicat: ": "Code applied: ",
     "Codi": "Code",

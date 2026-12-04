@@ -2,6 +2,8 @@
 // Clau = text en català tal com apareix al codi. L'administració no es tradueix (sempre català).
 export const FAMILY = {
   es: {
+    " (tancada)": " (cerrada)",
+
     "Tens un codi de descompte?": "¿Tienes un código de descuento?",
     "Codi aplicat: ": "Código aplicado: ",
     "Codi": "Código",

@@ -1,4 +1,5 @@
 import { pickLang, resetMail, changedMail, baixaMail } from './lib/i18n-mail.js';
+import { todayISO, weekIsClosed } from './lib/calendar.js';
 import { HttpError, notFound, cookieString, readBody } from './lib/http.js';
 import { hashPassword, verifyPassword, randomToken } from './lib/crypto.js';
 import { normEmail } from './lib/accounts.js';
@@ -57,7 +58,7 @@ export function buildRoutes(d) {
   add('GET', '/api/catalog', 'public', async (ctx) => {
     ctx.json(200, {
       year: catalog.year,
-      weeks: catalog.weeks,
+      weeks: catalog.weeks.map((w) => ({ ...w, tancada: weekIsClosed(w, todayISO()) })),
       casal_types: catalog.casal_types,
       casal_types_all: catalog.casal_types_all,
       shirt_sizes: catalog.shirt_sizes,

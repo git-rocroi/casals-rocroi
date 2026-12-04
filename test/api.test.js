@@ -80,7 +80,8 @@ before(async () => {
   }
   await fs.mkdir(path.join(tmp, 'data'), { recursive: true });
   await fs.writeFile(path.join(tmp, 'data', 'tariffs_2026.json'), JSON.stringify(tar));
-  app = await createApp(config, { catalog });
+  // el tancament de setmanes es calcula a una data dins la temporada de test (2026)
+  app = await createApp(config, { catalog, closingDate: () => '2026-06-01' });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${app.server.address().port}`;
   adminJar = client();

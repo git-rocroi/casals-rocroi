@@ -28,7 +28,7 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
 };
 
-export async function createApp(config, { catalog } = {}) {
+export async function createApp(config, { catalog, closingDate } = {}) {
   catalog ??= await loadCatalog(config.catalogFile, { year: config.seasonYear, tz: config.timezone });
   const store = await createStore(config.storageDir);
   const cry = createCrypto(parseKey(config.encryptionKey));
@@ -40,7 +40,7 @@ export async function createApp(config, { catalog } = {}) {
   const limiter = createLimiter();
   const settings = createSettings({ store, cry, catalog, buildWeeks });
   await settings.load();
-  const insc = createInscriptionService({ store, cry, catalog, config, settings });
+  const insc = createInscriptionService({ store, cry, catalog, config, settings, closingDate });
   const contracts = createContracts({ store, catalog, insc, settings, today: () => todayISO(config.timezone) });
   const mailer = createMailer(config, () => settings.smtpEffective());
   const resets = createResets({ store, minutes: config.resetMinutes });

@@ -221,9 +221,10 @@ function fWeeks(ctx, path, label, { req = false, hint, perWeekType = false, excl
   };
   const rows = cat.weeks.filter((w) => !exclude.includes(w.id)).map((w) => {
     const on = arr.includes(w.id);
-    return h('label', {},
-      h('input', { type: 'checkbox', checked: on, onchange: (e) => toggle(w.id, e.target.checked) }),
-      w.label,
+    const bloquejada = w.tancada && !ctx.isAdmin;
+    return h('label', { class: bloquejada ? 'muted' : '' },
+      h('input', { type: 'checkbox', checked: on, disabled: bloquejada, onchange: (e) => toggle(w.id, e.target.checked) }),
+      w.label, bloquejada ? t(' (tancada)') : '',
       perWeekType && on ? h('select', {
         title: 'Tipus de casal per a aquesta setmana',
         onchange: (e) => {
@@ -453,9 +454,9 @@ function stepCalendar(ctx) {
       h('legend', {}, t('Dies solts de dinar (fora de setmanes completes)')),
       cat.weeks.filter((w) => !full.has(w.id)).map((w) => {
         const n = c.dinar_dies_concrets.filter((d) => d >= w.start && d <= w.end).length;
-        const details = h('details', {}, h('summary', {}, w.label, n ? ` — ${n} dia${n > 1 ? 's' : ''}` : ''),
+        const details = h('details', {}, h('summary', {}, w.label, w.tancada && !ctx.isAdmin ? t(' (tancada)') : '', n ? ` — ${n} dia${n > 1 ? 's' : ''}` : ''),
           h('div', { class: 'choices' }, weekDays(w).map((d) => h('label', {},
-            h('input', { type: 'checkbox', checked: c.dinar_dies_concrets.includes(d.iso), onchange: (e) => {
+            h('input', { type: 'checkbox', checked: c.dinar_dies_concrets.includes(d.iso), disabled: w.tancada && !ctx.isAdmin, onchange: (e) => {
               const set = new Set(c.dinar_dies_concrets);
               e.target.checked ? set.add(d.iso) : set.delete(d.iso);
               c.dinar_dies_concrets = [...set].sort();

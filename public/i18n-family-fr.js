@@ -1,5 +1,7 @@
 // Traduction française (familles). Clé = texte catalan tel qu'il apparaît dans le code.
 export const FR = {
+    " (tancada)": " (fermée)",
+
     "Tens un codi de descompte?": "As-tu un code de réduction ?",
     "Codi aplicat: ": "Code appliqué : ",
     "Codi": "Code",
