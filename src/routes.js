@@ -58,7 +58,14 @@ export function buildRoutes(d) {
   add('GET', '/api/catalog', 'public', async (ctx) => {
     ctx.json(200, {
       year: catalog.year,
-      weeks: (await insc.placesInfo()).map((p, i) => ({ ...catalog.weeks[i], tancada: weekIsClosed(catalog.weeks[i], todayISO()), places_max: p.max, places_ocupades: p.ocupades })),
+      weeks: await (async () => {
+        const pl = await insc.placesInfo();
+        return catalog.weeks.map((w, i) => ({
+          ...w,
+          tancada: weekIsClosed(w, todayISO()),
+          places: Object.fromEntries(pl.weeks[i].buckets.map((b) => [b.tipus, { max: b.max, ocupades: b.ocupades }])),
+        }));
+      })(),
       casal_types: catalog.casal_types,
       casal_types_all: catalog.casal_types_all,
       shirt_sizes: catalog.shirt_sizes,

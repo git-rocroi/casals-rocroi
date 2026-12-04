@@ -168,10 +168,11 @@ Cap dada de negoci està fixada al codi: l'admin pot canviar des de `#/admin/tar
 - **Més de 5 setmanes**: la taula de preus té els totals per a 1..m setmanes. Per a més setmanes, cada setmana extra costa l'increment de la darrera setmana de la taula (p. ex. amb m = 5: preu(5) − preu(4)), i aquest increment no es torna a reduir. Exemple: 4 setmanes 400 €, 5 setmanes 480 € (increment 80 €): 6 setmanes 560 €, 7 setmanes 640 €.
 - **Grups**: màxim **6** infants per grup si tenen de **4 a 6 anys** (els més petits necessiten més atenció); **10** per a la resta. El grup és de la mateixa edat exacta.
 
-## Places per setmana
-- L'admin fixa el **màxim de places per setmana** a `#/admin/places` (buit = sense límit). Compta els infants amb inscripció **enviada** de la temporada que tenen aquella setmana (matí o tarda).
-- Quan una setmana és plena, la família no la pot afegir (el calendari la mostra com «plena» i el servidor no ho permet). Les setmanes que ja tenia la família es mantenen. L'admin sí que pot afegir-les.
-- El calendari mostra les places lliures a cada setmana.
+## Places per setmana i tipus de casal
+- L'admin fixa el **màxim de places per cada setmana i tipus de casal** a `#/admin/places` (buit = sense límit). La tarda és una columna pròpia, perquè no té tipus.
+- Compta els infants amb inscripció **enviada** de la temporada que tenen aquella setmana i aquell tipus.
+- Quan una setmana i un tipus són plens, la família no els pot afegir (el calendari els mostra com «plena» i el servidor no ho permet). Les places que ja tenia es mantenen. L'admin sí que pot afegir-los.
+- El calendari mostra les places lliures de cada setmana segons el tipus triat.
 
 ## Proves
 - `npm test` (`node --test`): tests de l'API, de tarifes, de grups, de correu, de baixes i del tancament de setmanes.

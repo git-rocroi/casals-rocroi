@@ -3,6 +3,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { HttpError, notFound, sniffFile } from './http.js';
 import { SUBVENCIO } from './subsidy-rules.js';
+
+const TARDA = 'Tarda';
 import {
   DOCS, CONSENT_KEYS, SENSITIVE_PARTICIPANT, emptyForm, sanitizeForm, sanitizeAdmin, sanitizePayments, validateSubmit, isoDate, ageOn, EXPIRY_MIN, EXPIRY_MAX,
 } from './schema.js';
@@ -316,6 +318,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       id: rec.id,
       user_id: rec.user_id,
       status: rec.status,
+      buckets: bucketsOf(c),
       infant_nom: rec.participant.infant_nom,
       infant_cognoms: rec.participant.infant_cognoms,
       sexe: rec.participant.sexe ?? '',
@@ -409,15 +412,18 @@ export function createInscriptionService({ store, cry, catalog, config, settings
         if (tancades.length) {
           throw new HttpError(409, 'closed', `Les inscripcions per a ${tancades.map((w) => w.label).join(', ')} ja estan tancades (es tanquen el dijous anterior a les 00:00). Contacta amb l'organització.`);
         }
-        // setmanes noves: no es pot afegir-les si ja no hi ha places
-        const abans = weeksOfCal(before.calendar);
-        const noves = [...weeksOfCal(next.calendar)].filter((w) => !abans.has(w));
+        // setmana+tipus nous: no es poden afegir si ja no hi ha places per a aquell tipus
+        const abans = new Set(bucketsOf(before.calendar));
+        const noves = bucketsOf(next.calendar).filter((k) => !abans.has(k));
         if (noves.length) {
           const cap = await placesConfig();
           const occ = await occupancy();
-          const plenes = noves.filter((w) => cap[w] !== undefined && (occ[w] ?? 0) >= cap[w]);
+          const plenes = noves.filter((k) => cap[k] !== undefined && (occ[k] ?? 0) >= cap[k]);
           if (plenes.length) {
-            const labels = plenes.map((w) => catalog.weeks.find((x) => x.id === w)?.label ?? w);
+            const labels = plenes.map((k) => {
+              const [wid, t] = k.split('|');
+              return `${catalog.weeks.find((x) => x.id === wid)?.label ?? wid} (${t || 'sense tipus'})`;
+            });
             throw new HttpError(409, 'plena', `Places esgotades per a ${labels.join(', ')}. Contacta amb l'organització.`);
           }
         }
@@ -874,40 +880,63 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     }).then(({ rec, dec }) => ({ inscription: toApi(rec, dec, actor) }));
   }
 
-  // ---------- places per setmana ----------
+  // ---------- places per setmana i tipus de casal ----------
   const weeksOfCal = (cal) => new Set([...(cal?.setmanes_mati ?? []), ...(cal?.setmanes_tarda ?? [])]);
+  const bucketsOf = (cal) => {
+    const out = new Set();
+    for (const w of cal?.setmanes_mati ?? []) out.add(`${w}|${cal.tipus_per_setmana?.[w] || cal.tipus_casal || ''}`);
+    for (const w of cal?.setmanes_tarda ?? []) out.add(`${w}|${TARDA}`);
+    return [...out];
+  };
 
   async function placesConfig() {
     const { places } = await store.readJSON(store.files.places, { places: {} });
     return places ?? {};
   }
 
-  /** Places ocupades per setmana: infants amb inscripció enviada de la temporada (matí o tarda). */
+  /** Places ocupades per clau (setmana|tipus): infants amb inscripció enviada de la temporada. */
   async function occupancy() {
     await ensureIndex();
     const occ = {};
     for (const e of index.values()) {
       const s = e.summary;
       if (s.status !== 'submitted' || s.temporada !== catalog.year) continue;
-      for (const w of new Set([...(s.setmanes_mati ?? []), ...(s.setmanes_tarda ?? [])])) occ[w] = (occ[w] ?? 0) + 1;
+      for (const k of s.buckets ?? []) occ[k] = (occ[k] ?? 0) + 1;
     }
     return occ;
   }
 
+  /** Tipus disponibles: els casals actius més la tarda (que no té tipus). */
+  const tipusPlaces = () => [...catalog.casal_types, TARDA];
+
   async function placesInfo() {
     const [cap, occ] = await Promise.all([placesConfig(), occupancy()]);
-    return catalog.weeks.map((w) => ({ id: w.id, label: w.label, max: cap[w.id] ?? null, ocupades: occ[w.id] ?? 0 }));
+    const tipus = tipusPlaces();
+    return {
+      tipus,
+      weeks: catalog.weeks.map((w) => ({
+        id: w.id,
+        label: w.label,
+        buckets: tipus.map((t) => {
+          const key = `${w.id}|${t}`;
+          return { key, tipus: t, max: cap[key] ?? null, ocupades: occ[key] ?? 0 };
+        }),
+      })),
+    };
   }
 
   async function setPlaces(map, actor) {
     if (actor.role !== 'admin') throw new HttpError(403, 'forbidden', 'Només l\'administració pot canviar les places');
     const clean = {};
     for (const w of catalog.weeks) {
-      const v = map?.[w.id];
-      if (v === null || v === undefined || v === '') continue;
-      const n = Number(v);
-      if (!Number.isInteger(n) || n < 0 || n > 9999) throw new HttpError(400, 'bad_places', `Places no vàlides per a ${w.label}`);
-      clean[w.id] = n;
+      for (const t of tipusPlaces()) {
+        const key = `${w.id}|${t}`;
+        const v = map?.[key];
+        if (v === null || v === undefined || v === '') continue;
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 0 || n > 9999) throw new HttpError(400, 'bad_places', `Places no vàlides per a ${w.label} (${t})`);
+        clean[key] = n;
+      }
     }
     await store.update(store.files.places, { places: {} }, (cur) => { cur.places = clean; });
     return placesInfo();
@@ -1327,7 +1356,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   return {
     internals: { mutate, get, economy, docState, requiredDocs, docsComplete, toForm },
     create, get, patch, submit, removeInscription, listForUser, listAll, seasons, toApi, cancelDays, removeBaixa,
-    listCodes, createCode, setCodeActive, applyCode, removeCode, setSubvencio, placesInfo, setPlaces, proposeGroupsFor, applyGroups,
+    listCodes, createCode, setCodeActive, applyCode, removeCode, setSubvencio, placesInfo, setPlaces, TARDA, proposeGroupsFor, applyGroups,
     warmIndex: ensureIndex, invalidateIndex, rankOf,
     uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry, markNotified, setLang, previousDocs, importPreviousDocs,
     zipForInscription, exportUserData, deleteUserData, csvExport, weeklyExport,

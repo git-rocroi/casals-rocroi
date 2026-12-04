@@ -208,7 +208,7 @@ function fYesNo(ctx, path, label, { req = true, hint, onchange } = {}) {
     hint ? h('div', { class: 'hint' }, hint) : null,
     err ? h('div', { class: 'errmsg' }, err) : null);
 }
-function fWeeks(ctx, path, label, { req = false, hint, perWeekType = false, exclude = [] } = {}) {
+function fWeeks(ctx, path, label, { req = false, hint, perWeekType = false, exclude = [], bucketKey = null } = {}) {
   const cat = state.catalog;
   const err = ctx.errors[path];
   const arr = getPath(ctx.rec, path) ?? [];
@@ -222,9 +222,11 @@ function fWeeks(ctx, path, label, { req = false, hint, perWeekType = false, excl
   const rows = cat.weeks.filter((w) => !exclude.includes(w.id)).map((w) => {
     const on = arr.includes(w.id);
     const bloquejada = w.tancada && !ctx.isAdmin;
-    const plena = w.places_max !== null && w.places_max !== undefined && w.places_ocupades >= w.places_max && !on;
+    const info = bucketKey && w.places ? w.places[bucketKey(w)] : null;
+    const hasMax = !!info && info.max !== null && info.max !== undefined;
+    const plena = hasMax && info.ocupades >= info.max && !on;
     const desactivada = bloquejada || (plena && !ctx.isAdmin);
-    const lliures = w.places_max !== null && w.places_max !== undefined ? Math.max(0, w.places_max - w.places_ocupades) : null;
+    const lliures = hasMax ? Math.max(0, info.max - info.ocupades) : null;
     return h('label', { class: desactivada ? 'muted' : '' },
       h('input', { type: 'checkbox', checked: on, disabled: desactivada, onchange: (e) => toggle(w.id, e.target.checked) }),
       w.label, bloquejada ? t(' (tancada)') : plena ? t(' (plena)') : lliures !== null && !ctx.isAdmin ? ` (${lliures} ${t('places lliures')})` : '',
@@ -480,9 +482,9 @@ function stepCalendar(ctx) {
     h('h3', {}, t('Matí')),
     fSelect(ctx, 'calendar.tipus_casal', t('Tipus de casal (general)'), cat.casal_types, { hint: t('Pots canviar el tipus d\'una setmana concreta amb el desplegable que apareix en marcar-la.'), rerender: false }),
     ctx.errors['calendar.tipus_casal'] ? h('div', { class: 'errmsg' }, ctx.errors['calendar.tipus_casal']) : null,
-    fWeeks(ctx, 'calendar.setmanes_mati', t('Setmanes de matí'), { perWeekType: true }),
+    fWeeks(ctx, 'calendar.setmanes_mati', t('Setmanes de matí'), { perWeekType: true, bucketKey: (w) => `${w.id}|${c.tipus_per_setmana?.[w.id] || c.tipus_casal || ''}` }),
     h('h3', {}, t('Tarda')),
-    fWeeks(ctx, 'calendar.setmanes_tarda', t('Setmanes de tarda')),
+    fWeeks(ctx, 'calendar.setmanes_tarda', t('Setmanes de tarda'), { bucketKey: () => 'Tarda' }),
     h('h3', {}, t('Servei de dinar')),
     fYesNo(ctx, 'calendar.requereix_dinar', t('Necessites servei de dinar?'), { hint: `${t('Preus del servei de dinar: 1 setmana: ')}${cat.lunch.per_week}${t('€; 1 dia: ')}${cat.lunch.per_day}€.` }),
     c.requereix_dinar === true ? [fWeeks(ctx, 'calendar.dinar_setmanes_completes', t('Setmanes completes de dinar')), dayList()] : null,
@@ -1263,19 +1265,25 @@ async function adminDetailView(id) {
 }
 
 async function placesView() {
-  const { weeks } = await api('GET', '/api/admin/places');
-  const inputs = weeks.map((w) => ({ id: w.id, input: h('input', { type: 'number', min: '0', max: '9999', step: '1', value: w.max ?? '', placeholder: 'sense límit', style: 'width:8em' }) }));
+  const { tipus, weeks } = await api('GET', '/api/admin/places');
+  const inputs = new Map();
+  const cell = (key, max) => {
+    const inp = h('input', { type: 'number', min: '0', max: '9999', step: '1', value: max ?? '', placeholder: '∞', style: 'width:5em' });
+    inputs.set(key, inp);
+    return inp;
+  };
   const save = async () => {
-    const places = Object.fromEntries(inputs.map((x) => [x.id, x.input.value === '' ? null : Number(x.input.value)]));
+    const places = Object.fromEntries([...inputs.entries()].map(([k, inp]) => [k, inp.value === '' ? null : Number(inp.value)]));
     try { await api('PUT', '/api/admin/places', { places }); toast('Places desades'); location.reload(); } catch (e) { toast(e.message, true); }
   };
   mount(layout(h('div', {},
-    h('div', { class: 'spread' }, h('h1', {}, 'Places per setmana'), h('a', { href: '#/admin' }, '← Llista')),
+    h('div', { class: 'spread' }, h('h1', {}, 'Places per setmana i tipus'), h('a', { href: '#/admin' }, '← Llista')),
     h('div', { class: 'card' },
-      h('p', { class: 'small muted' }, 'Places màximes per setmana (infants amb inscripció enviada). Buit = sense límit. Quan una setmana és plena, les famílies no la poden afegir; l\'administració sí.'),
+      h('p', { class: 'small muted' }, 'Màxim de places per a cada setmana i tipus de casal (infants amb inscripció enviada). Buit = sense límit (∞). La tarda és una columna pròpia. Quan una setmana i tipus són plens, les famílies no els poden afegir; l\'administració sí.'),
       h('div', { class: 'tablewrap' }, h('table', { class: 'grid' },
-        h('thead', {}, h('tr', {}, ['Setmana', 'Ocupades', 'Màxim'].map((x) => h('th', {}, x)))),
-        h('tbody', {}, weeks.map((w, i) => h('tr', {}, h('td', {}, w.label), h('td', { class: 'num' }, String(w.ocupades)), h('td', {}, inputs[i].input)))))),
+        h('thead', {}, h('tr', {}, h('th', {}, 'Setmana'), tipus.map((t) => h('th', {}, t)))),
+        h('tbody', {}, weeks.map((w) => h('tr', {}, h('td', {}, w.label),
+          w.buckets.map((b) => h('td', { title: `${b.ocupades} ocupades` }, cell(b.key, b.max), h('div', { class: 'small muted' }, `${b.ocupades} ocup.`)))))))),
       h('p', {}, h('button', { class: 'accent', onclick: save }, 'Desa les places')))), { wide: true }));
 }
 
