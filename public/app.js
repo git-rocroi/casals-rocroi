@@ -102,7 +102,7 @@ const go = (hash) => {
 // ---------------------------------------------------------------- disseny general
 function layout(content, { wide = false } = {}) {
   const u = state.user;
-  const links = !u ? [] : u.role === 'admin' ? [['#/admin', t(t('Inscripcions'))], ['#/admin/tarifes', t('Tarifes i configuració')], ['#/admin/audit', t('Auditoria')]] : [['#/', t(t('Les meves inscripcions'))], ['#/account', t('El meu compte')]];
+  const links = !u ? [] : u.role === 'admin' ? [['#/admin', t(t('Inscripcions'))], ['#/admin/tarifes', t('Tarifes i configuració')], ['#/admin/codis', 'Codis de descompte'], ['#/admin/audit', t('Auditoria')]] : [['#/', t(t('Les meves inscripcions'))], ['#/account', t('El meu compte')]];
   const hash = (location.hash || '#/').split('?')[0];
   const activeHref = links.map(([href]) => href).filter((href) => hash === href || (href !== '#/' && hash.startsWith(href + '/'))).sort((x, y) => y.length - x.length)[0] ?? (hash.startsWith('#/i/') ? '#/' : null);
   const hero = !u && /^#\/(login|register|forgot|reset)/.test(hash)
@@ -711,6 +711,20 @@ async function wizardView(id, step) {
     const open = [...k.quotes].reverse().find((q) => q.status === 'emes');
     const pdf = (q) => h('a', { class: 'btn secondary small', href: `/api/inscriptions/${c.rec.id}/quotes/${q.id}/pdf` }, `Descarrega ${q.number} (PDF)`);
     const act = async (fn) => { try { await c.flush(); await fn(); } catch (e) { if (e.details?.errors) c.errors = e.details.errors; toast(e.message, true); c.rerender(); } };
+    const codiBox = () => {
+      const cod = c.rec.codi;
+      const input = h('input', { type: 'text', maxlength: 20, placeholder: t('Codi'), style: 'text-transform:uppercase' });
+      return h('div', { class: 'card' }, h('h3', {}, t('Tens un codi de descompte?')),
+        cod ? h('p', {}, t('Codi aplicat: '), h('strong', {}, cod.codi), ` (${cod.pct}%)`) : null,
+        h('div', { class: 'row tight' }, input, h('button', { class: 'secondary', type: 'button', onclick: () => act(async () => {
+          const r = await api('POST', `/api/inscriptions/${c.rec.id}/codi`, { codi: input.value });
+          c.errors = {};
+          c.applyServer(r.inscription);
+          toast(t('Codi aplicat'));
+          c.rerender();
+        }) }, t('Aplica'))),
+        h('p', { class: 'small muted' }, t('S\'aplica només si és més alt que el descompte familiar. Cal aplicar-lo abans de generar el pressupost.')));
+    };
     const lineTable = (q) => h('table', { class: 'grid' }, h('tbody', {},
       q.economy.lines.map((l) => h('tr', {}, h('td', {}, h('strong', {}, l.concept), l.detail ? h('div', { class: 'small muted' }, l.detail) : null), h('td', { class: 'num' }, fmtEur(l.amount)))),
       q.economy.descompte > 0 ? h('tr', {}, h('td', {}, `Descompte ${q.economy.dte_percentatge}%`), h('td', { class: 'num' }, fmtEur(-q.economy.descompte))) : null,
@@ -725,7 +739,8 @@ async function wizardView(id, step) {
     if (acc) {
       const e = c.rec.economy;
       return h('div', {},
-        h('div', { class: 'row tight' }, contractChip(k.status), ' ', pdf(acc)),
+        h('div', { class: 'row tight' }, contractChip(k.status), ' ', pdf(acc), c.rec.subvencio?.pct ? h('a', { class: 'btn secondary small', href: `/api/inscriptions/${c.rec.id}/justificant-subvencio` }, t('Descarrega el justificant de subvenció (Word)')) : null),
+        c.rec.subvencio?.pct ? h('p', { class: 'note info' }, `${t('Subvenció del ')}${c.rec.subvencio.pct} %: ${fmtEur(e.import_subvencio)}. ${t('La família paga ')}${fmtEur(e.familia_paga)}.`) : null,
         h('p', {}, `${t('Has contractat el pressupost ')}${acc.number}${t(' amb la tarifa ')}${acc.tier.label}${t('. El preu queda fixat.')}`),
         lineTable(acc),
         h('h3', {}, t('Pagament')),
@@ -746,6 +761,7 @@ async function wizardView(id, step) {
     return h('div', {},
       h('p', {}, t('Tria les setmanes i el servei de dinar. Veuràs el preu al moment i podràs generar un pressupost.')),
       stepCalendar(c),
+      codiBox(),
       h('div', { class: 'row tight' }, h('button', { class: 'accent', type: 'button', onclick: () => act(async () => {
         const r = await api('POST', `/api/inscriptions/${c.rec.id}/quotes`, {});
         c.errors = {};
@@ -1130,6 +1146,30 @@ async function adminDetailView(id) {
       out,
       h('h3', {}, 'Baixes registrades'), registrades);
   };
+  const codiCard = () => {
+    const cod = ctx.rec.codi;
+    return h('div', { class: 'card' }, h('h2', {}, 'Codi de descompte'),
+      cod ? h('p', {}, 'Codi aplicat: ', h('strong', {}, cod.codi), ` (${cod.pct}%) `, h('button', { class: 'small danger', onclick: async () => {
+        if (!confirm('Treure el codi d\'aquesta inscripció? Els pressupostos oberts quedaran invalidats.')) return;
+        try { await api('DELETE', `/api/inscriptions/${id}/codi`); location.reload(); } catch (e) { toast(e.message, true); }
+      } }, 'Treu el codi'))
+        : h('p', { class: 'muted small' }, 'Cap codi aplicat.'),
+      h('p', { class: 'small muted' }, 'La família pot aplicar un codi abans de contractar. Aquí el pots treure si cal (mal ús o error).'));
+  };
+  const subvencioCard = () => {
+    const cur = ctx.rec.subvencio?.pct ?? 0;
+    const sel = h('select', {}, h('option', { value: '0' }, 'Sense subvenció'),
+      h('option', { value: '75' }, 'Subvenció del 75 % (la família paga el 25 %)'),
+      h('option', { value: '100' }, 'Subvenció del 100 % (la família no paga)'));
+    sel.value = String(cur);
+    const acceptat = (ctx.rec.contract?.quotes ?? []).some((q) => q.status === 'acceptat');
+    return h('div', { class: 'card' }, h('h2', {}, 'Subvenció'),
+      h('p', { class: 'small muted' }, 'El 100 % cal amb certificat de serveis socials; el 75 % amb l\'acord de subvenció. No es pot canviar amb un pressupost acceptat (cal anul·lar-lo abans).'),
+      h('div', { class: 'row' }, h('label', { class: 'field' }, 'Subvenció', sel), h('button', { class: 'accent', onclick: async () => {
+        try { await api('POST', `/api/admin/inscriptions/${id}/subvencio`, { pct: Number(sel.value) }); toast('Subvenció desada'); location.reload(); } catch (e) { toast(e.message, true); }
+      } }, 'Desa la subvenció')),
+      cur && acceptat ? h('p', {}, h('a', { class: 'btn secondary small', href: `/api/inscriptions/${id}/justificant-subvencio` }, 'Descarrega el justificant (Word)')) : null);
+  };
   const pendLine = h('div', { class: 'econ' });
   const updatePend = () => pendLine.replaceChildren(...[['Total', ctx.rec.economy.valor_total], ['Pagat', ctx.rec.economy.imports_pagats], ['Pendent', ctx.rec.economy.pendent_de_pagament]].flatMap(([l, v], i) => [h('div', { class: i === 2 ? 'pend' : '' }, l), h('div', { class: `num ${i === 2 ? 'pend' : ''}` }, fmtEur(v))]));
   const prevRefresh = ctx.refreshEco;
@@ -1188,6 +1228,8 @@ async function adminDetailView(id) {
       h('div', { class: 'card' }, h('h2', {}, 'Resum econòmic i pagaments'), econBox(ctx), h('h3', {}, 'Control de pagaments'), h('div', { class: 'tablewrap' }, payTable()),
         h('p', {}, h('button', { onclick: savePays }, 'Desa els pagaments'))),
       baixesCard(),
+      codiCard(),
+      subvencioCard(),
       h('div', { class: 'card' }, h('h2', {}, 'Gestió interna'),
         h('label', { class: 'field' }, h('span', {}, h('input', { type: 'checkbox', style: '', checked: adm.control_samarretes_entregades, onchange: (e) => (adm.control_samarretes_entregades = e.target.checked) }), ' Samarreta entregada')),
         h('div', { class: 'row' },
@@ -1213,6 +1255,31 @@ async function adminDetailView(id) {
     h('div', { class: 'spread' }, h('h1', {}, title, ' ', inscription.status === 'submitted' ? chip('Enviada', 'ok') : chip('Esborrany', 'grey')), h('div', { class: 'row tight' }, ctx.saveEl, h('a', { class: 'btn secondary', href: `/api/admin/inscriptions/${id}/zip` }, 'Descarrega ZIP'), h('a', { class: 'btn secondary', href: '#/admin' }, '← Llista'))),
     h('p', { class: 'muted small' }, `Creada ${fmtDateTime(inscription.created_at)} · Última modificació ${fmtDateTime(inscription.updated_at)}`),
     alertBox, box), { wide: true }));
+}
+
+async function codisView() {
+  const { codis } = await api('GET', '/api/admin/codis');
+  const pct = h('select', {}, [10, 15, 20, 25, 50].map((x) => h('option', { value: String(x) }, `${x} %`)));
+  const genera = async () => {
+    try {
+      const r = await api('POST', '/api/admin/codis', { pct: Number(pct.value) });
+      toast(`Codi creat: ${r.codi}`);
+      location.reload();
+    } catch (e) { toast(e.message, true); }
+  };
+  const taula = h('table', { class: 'grid' },
+    h('thead', {}, h('tr', {}, ['Codi', 'Descompte', 'Creat', 'Estat', ''].map((x) => h('th', {}, x)))),
+    h('tbody', {}, codis.map((c) => h('tr', {}, h('td', {}, h('code', {}, c.codi)), h('td', {}, `${c.pct}%`), h('td', {}, fmtDateTime(c.created_at)),
+      h('td', {}, c.actiu ? 'Actiu' : 'Desactivat'),
+      h('td', {}, h('button', { class: 'small', onclick: async () => {
+        try { await api('POST', `/api/admin/codis/${c.codi}/actiu`, { actiu: !c.actiu }); location.reload(); } catch (e) { toast(e.message, true); }
+      } }, c.actiu ? 'Desactiva' : 'Activa'))))));
+  mount(layout(h('div', {},
+    h('div', { class: 'spread' }, h('h1', {}, 'Codis de descompte'), h('a', { href: '#/admin' }, '← Llista')),
+    h('div', { class: 'card' }, h('h2', {}, 'Genera un codi'),
+      h('p', { class: 'small muted' }, 'Els codis són per a tothom i es poden usar tantes vegades com calgui. Només s\'aplica el descompte més alt entre el codi i els descomptes familiars (no s\'acumulen). Es poden desactivar quan convingui.'),
+      h('div', { class: 'row' }, h('label', { class: 'field' }, 'Descompte', pct), h('button', { class: 'accent', onclick: genera }, 'Genera codi'))),
+    h('div', { class: 'card' }, h('h2', {}, 'Codis'), codis.length ? h('div', { class: 'tablewrap' }, taula) : h('p', { class: 'muted' }, 'Encara no hi ha cap codi.'))), { wide: true }));
 }
 
 async function tariffsView() {
@@ -1432,6 +1499,7 @@ async function render() {
       if (path === '/admin') return await adminListView();
       if (path === '/admin/audit') return await auditView();
       if (path === '/admin/tarifes') return await tariffsView();
+      if (path === '/admin/codis') return await codisView();
       if ((m = /^\/admin\/i\/([0-9a-f-]{36})$/.exec(path))) return await adminDetailView(m[1]);
       return go('#/admin');
     }

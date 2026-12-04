@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { HttpError, notFound, sniffFile } from './http.js';
+import { SUBVENCIO } from './subsidy-rules.js';
 import {
   DOCS, CONSENT_KEYS, SENSITIVE_PARTICIPANT, emptyForm, sanitizeForm, sanitizeAdmin, sanitizePayments, validateSubmit, isoDate, ageOn, EXPIRY_MIN, EXPIRY_MAX,
 } from './schema.js';
@@ -237,7 +238,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const e = computeEconomy(rec, catalog, today(), rankOf(rec.id));
     const pagat = round2(dec.pagaments.reduce((s, p) => s + (p.import || 0), 0));
     // el que la família ha de pagar = serveis que queden + penalitzacions de les baixes
-    const due = round2(e.valor_total + (e.baixes?.penalitzacio ?? 0));
+    const due = round2((e.familia_paga ?? e.valor_total) + (e.baixes?.penalitzacio ?? 0));
     return { ...e, imports_pagats: pagat, pendent_de_pagament: round2(due - pagat), retornable: round2(Math.max(0, pagat - due)) };
   }
 
@@ -281,6 +282,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       submitted_at: rec.submitted_at,
       ...toForm(rec, dec),
       baixes: rec.baixes ?? [],
+      codi: rec.codi ?? null,
+      subvencio: rec.subvencio ?? null,
       consents: rec.consents,
       docs: publicDocs(rec),
       doc_status: st,
@@ -768,7 +771,16 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     return res;
   }
 
-  // ---------- codis de descompte ----------
+  // ---------- codis de descompte i subvencions ----------
+  const hasAccepted = (rec) => (rec.contract?.quotes ?? []).some((q) => q.status === 'acceptat');
+  const lockedCheck = (rec) => {
+    if (hasAccepted(rec)) throw new HttpError(409, 'locked_quote', "Hi ha un pressupost acceptat. Cal anul·lar-lo abans de canviar el preu.");
+  };
+  /** Qualsevol canvi de preu deixa els pressupostos oberts sense validesa: se'n genera un de nou. */
+  const closeOpenQuotes = (rec) => {
+    for (const q of rec.contract?.quotes ?? []) if (q.status === 'emes') q.status = 'substituit';
+  };
+
   const CODE_PCTS = [10, 15, 20, 25, 50];
   const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const randomCode = () => {
@@ -812,7 +824,9 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     const c = codis.find((x) => x.codi === cod);
     if (!c || !c.actiu) throw new HttpError(400, 'bad_code', 'El codi no és vàlid o ja no està actiu');
     return mutate(id, actor, async (rec, dec) => {
+      lockedCheck(rec);
       rec.codi = { codi: c.codi, pct: c.pct, aplicat_at: new Date().toISOString(), aplicat_per: actor.id };
+      closeOpenQuotes(rec);
       return { rec, dec };
     }).then(({ rec, dec }) => ({ inscription: toApi(rec, dec, actor) }));
   }
@@ -821,7 +835,23 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   async function removeCode(id, actor) {
     if (actor.role !== 'admin') throw new HttpError(403, 'forbidden', 'Només l\'administració pot treure codis');
     return mutate(id, actor, async (rec, dec) => {
+      lockedCheck(rec);
       delete rec.codi;
+      closeOpenQuotes(rec);
+      return { rec, dec };
+    }).then(({ rec, dec }) => ({ inscription: toApi(rec, dec, actor) }));
+  }
+
+  /** Subvenció: 0 la treu; 75 o 100 (percentatges de subsidy-rules). Només l'admin, abans d'acceptar pressupost. */
+  async function setSubvencio(id, pct, actor) {
+    if (actor.role !== 'admin') throw new HttpError(403, 'forbidden', 'Només l\'administració pot assignar subvencions');
+    const p = Number(pct ?? 0);
+    if (p !== 0 && !SUBVENCIO.percentatges.includes(p)) throw new HttpError(400, 'bad_pct', 'Percentatge de subvenció no vàlid');
+    return mutate(id, actor, async (rec, dec) => {
+      lockedCheck(rec);
+      if (p === 0) delete rec.subvencio;
+      else rec.subvencio = { pct: p, aplicat_at: new Date().toISOString(), aplicat_per: actor.id };
+      closeOpenQuotes(rec);
       return { rec, dec };
     }).then(({ rec, dec }) => ({ inscription: toApi(rec, dec, actor) }));
   }
@@ -1240,7 +1270,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   return {
     internals: { mutate, get, economy, docState, requiredDocs, docsComplete, toForm },
     create, get, patch, submit, removeInscription, listForUser, listAll, seasons, toApi, cancelDays, removeBaixa,
-    listCodes, createCode, setCodeActive, applyCode, removeCode, proposeGroupsFor, applyGroups,
+    listCodes, createCode, setCodeActive, applyCode, removeCode, setSubvencio, proposeGroupsFor, applyGroups,
     warmIndex: ensureIndex, invalidateIndex, rankOf,
     uploadDoc, readDoc, deleteDoc, validateDoc, setExpiry, markNotified, setLang, previousDocs, importPreviousDocs,
     zipForInscription, exportUserData, deleteUserData, csvExport, weeklyExport,

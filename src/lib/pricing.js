@@ -1,3 +1,4 @@
+import { subvencioEconomy } from './subsidy-rules.js';
 const cents = (n) => Math.round(Number(n) * 100);
 export const round2 = (n) => Math.round(n * 100) / 100;
 const eur = (c) => c / 100;
@@ -209,6 +210,7 @@ export function computeEconomy(rec, catalog, refDate, rank = -1) {
     dte_origen: dteOrigen,
     descompte: eur(descompte),
     valor_total: eur(totalBrut - descompte),
+    ...subvencioEconomy(rec, eur(totalBrut - descompte)),
     tarifa: tier.id,
     tarifa_label: tier.label,
     tarifa_until: tier.until,

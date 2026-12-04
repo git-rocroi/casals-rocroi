@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { loadConfig, ROOT } from '../src/config.js';
 import { createApp } from '../src/server.js';
 import { loadCatalog } from '../src/lib/calendar.js';
+import { readZip } from '../src/lib/justificant.js';
 
 let app, base, tmp, adminJar;
 const KEY = crypto.randomBytes(32).toString('base64');
@@ -965,4 +966,79 @@ test('grups: proposta, aplicació dels codis i avisos a la llista per a una setm
   assert.equal(rAna.grups.w02.mati, rBea.grups.w02.mati, 'l\'Ana i la Bea (amigues, mateixa edat) són al mateix grup');
   assert.match(rAna.avis_grup, /Dani Grup/, 'la llista mostra l\'avís d\'amic');
   assert.equal(rBea.avis_grup, '', 'la Bea no té avisos');
+});
+
+test('codis de descompte: l\'admin en genera; la família l\'aplica abans del pressupost; descompte del codi; desactivat no s\'aplica; admin el treu; bloquejat amb pressupost acceptat', async () => {
+  const { t, id } = await readyFamily('codi@test.cat');
+  // només l'admin genera codis; percentatge fora de la llista -> 400
+  assert.equal((await t.call('POST', '/api/admin/codis', { pct: 15 })).status, 403);
+  assert.equal((await adminJar.call('POST', '/api/admin/codis', { pct: 12 })).status, 400);
+  const cr = await adminJar.call('POST', '/api/admin/codis', { pct: 15 });
+  assert.equal(cr.status, 201, JSON.stringify(cr.data));
+  const codi = cr.data.codi;
+  assert.match(codi, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  // codi inexistent -> 400; la família l'aplica (en minúscules també)
+  assert.equal((await t.call('POST', `/api/inscriptions/${id}/codi`, { codi: 'NO-EXISTEIX' })).status, 400);
+  const ap = await t.call('POST', `/api/inscriptions/${id}/codi`, { codi: codi.toLowerCase() });
+  assert.equal(ap.status, 200, JSON.stringify(ap.data));
+  assert.equal(ap.data.inscription.codi.pct, 15);
+  assert.equal(ap.data.inscription.economy.dte_origen, 'codi');
+  assert.equal(ap.data.inscription.economy.dte_percentatge, 15);
+  const ins = (await t.call('GET', `/api/inscriptions/${id}`)).data.inscription;
+  assert.ok(ins.economy.descompte > 0);
+  // desactivat: no es pot aplicar a una altra inscripció
+  assert.equal((await adminJar.call('POST', `/api/admin/codis/${codi}/actiu`, { actiu: false })).status, 200);
+  const other = await readyFamily('codi-altre@test.cat');
+  assert.equal((await other.t.call('POST', `/api/inscriptions/${other.id}/codi`, { codi })).status, 400);
+  assert.equal((await adminJar.call('POST', `/api/admin/codis/${codi}/actiu`, { actiu: true })).status, 200);
+  // només l'admin el treu; després el descompte torna a ser 0
+  assert.equal((await t.call('DELETE', `/api/inscriptions/${id}/codi`)).status, 403);
+  const rm = await adminJar.call('DELETE', `/api/inscriptions/${id}/codi`);
+  assert.equal(rm.status, 200);
+  assert.equal(rm.data.inscription.codi, null);
+  assert.equal(rm.data.inscription.economy.descompte, 0);
+  // llista de codis per a l'admin
+  const list = (await adminJar.call('GET', '/api/admin/codis')).data.codis;
+  assert.ok(list.some((c) => c.codi === codi && c.pct === 15));
+  // amb pressupost acceptat no es pot canviar el codi
+  await uploadAll(t, id);
+  const q = (await t.call('POST', `/api/inscriptions/${id}/quotes`, {})).data.quote;
+  await t.call('POST', `/api/inscriptions/${id}/quotes/${q.id}/accept`, { total_brut: q.economy.total_brut });
+  const late = await t.call('POST', `/api/inscriptions/${id}/codi`, { codi });
+  assert.equal(late.status, 409);
+  assert.equal(late.data.error.code, 'locked_quote');
+});
+
+test('subvenció: l\'admin en assigna 75 % o 100 %; la família paga la part que toca; justificant Word omplert només amb pressupost acceptat', async () => {
+  const { t, id } = await readyFamily('subv@test.cat');
+  await uploadAll(t, id);
+  assert.equal((await t.call('POST', `/api/admin/inscriptions/${id}/subvencio`, { pct: 75 })).status, 403);
+  assert.equal((await adminJar.call('POST', `/api/admin/inscriptions/${id}/subvencio`, { pct: 50 })).status, 400);
+  const set = await adminJar.call('POST', `/api/admin/inscriptions/${id}/subvencio`, { pct: 75 });
+  assert.equal(set.status, 200, JSON.stringify(set.data));
+  assert.equal(set.data.inscription.subvencio.pct, 75);
+  // el justificant no existeix fins que hi ha pressupost acceptat
+  assert.equal((await t.call('GET', `/api/inscriptions/${id}/justificant-subvencio`)).status, 409);
+  const q = (await t.call('POST', `/api/inscriptions/${id}/quotes`, {})).data.quote;
+  assert.equal(q.economy.subvencio_pct, 75);
+  assert.equal(q.economy.familia_paga, Math.round(q.economy.valor_total * 25) / 100);
+  await t.call('POST', `/api/inscriptions/${id}/quotes/${q.id}/accept`, { total_brut: q.economy.total_brut });
+  // amb pressupost acceptat no es pot canviar la subvenció
+  assert.equal((await adminJar.call('POST', `/api/admin/inscriptions/${id}/subvencio`, { pct: 0 })).data.error.code, 'locked_quote');
+  const doc = await t.call('GET', `/api/inscriptions/${id}/justificant-subvencio`);
+  assert.equal(doc.status, 200, JSON.stringify(doc.data));
+  assert.match(doc.headers.get('content-type'), /wordprocessingml/);
+  assert.match(doc.headers.get('content-disposition'), /justificant-subvencio-.*\.docx/);
+  const xml = readZip(Buffer.from(doc.data)).find((e) => e.name === 'word/document.xml').data.toString('utf8');
+  const text = [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('|');
+  assert.match(text, /Nº de setmanes contractades: \d+/);
+  assert.ok(text.includes('Total pagat: ' + q.economy.familia_paga.toFixed(2).replace('.', ',') + ' €'), text);
+  assert.ok(text.includes('Preu total del Casal: ' + q.economy.valor_total.toFixed(2).replace('.', ',') + ' €'));
+  assert.ok(text.includes('Amb dinar: '));
+  // dades personals al document (tutor i participant)
+  assert.ok(text.includes('Anna Puig Roca'));
+  assert.ok(text.includes('Vilanova i la Geltrú'));
+  // un altre tutor no hi té accés
+  const other = await newTutor('subv-altre@test.cat');
+  assert.equal((await other.call('GET', `/api/inscriptions/${id}/justificant-subvencio`)).status, 404);
 });

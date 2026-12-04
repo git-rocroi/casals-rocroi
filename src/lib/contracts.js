@@ -1,3 +1,4 @@
+import { buildJustificant } from './justificant.js';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { HttpError, notFound } from './http.js';
@@ -161,5 +162,16 @@ export function createContracts({ store, catalog, insc, settings, today }) {
     return { buf: renderInvoice({ receipt, quote, rec, client_nif: dec.psens?.tutor_nif ?? '', payments: dec.pagaments, org: receipt.issuer ?? settings.current().org }), filename: `factura-${receipt.number}.pdf`, receipt, rec };
   }
 
-  return { generateQuote, acceptQuote, cancelQuote, confirmAlta, quotePdf, receiptPdf, readiness };
+  /** Justificant de subvenció (.docx): només amb subvenció assignada i pressupost acceptat. */
+  async function justificantDocx(id, actor) {
+    const { rec, dec } = await get(id, actor);
+    const quote = acceptedQuote(rec);
+    if (!rec.subvencio?.pct || !quote) throw new HttpError(409, 'no_subsidy', "Cal una subvenció assignada i un pressupost acceptat per generar el justificant");
+    const cal = quote.calendar ?? {};
+    const weeks = new Set([...(cal.setmanes_mati ?? []), ...(cal.setmanes_tarda ?? [])]).size;
+    const buf = buildJustificant({ rec: { ...rec, calendar: cal }, dec, eco: quote.economy, weeks });
+    return { buf, filename: `justificant-subvencio-${rec.id.slice(0, 8)}.docx`, rec };
+  }
+
+  return { generateQuote, acceptQuote, cancelQuote, confirmAlta, quotePdf, receiptPdf, justificantDocx, readiness };
 }

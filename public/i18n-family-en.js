@@ -1,5 +1,15 @@
 // English translation (families). Key = Catalan text as it appears in the code.
 export const EN = {
+    "Tens un codi de descompte?": "Do you have a discount code?",
+    "Codi aplicat: ": "Code applied: ",
+    "Codi": "Code",
+    "Aplica": "Apply",
+    "Codi aplicat": "Code applied",
+    "S'aplica només si és més alt que el descompte familiar. Cal aplicar-lo abans de generar el pressupost.": "It only applies if it is higher than the family discount. Apply it before generating the quote.",
+    "Descarrega el justificant de subvenció (Word)": "Download the subsidy certificate (Word)",
+    "Subvenció del ": "Subsidy of ",
+    "La família paga ": "The family pays ",
+
     "Baixes de dies": "Days withdrawn",
     "Penalització": "Penalty",
     "Import a retornar": "Amount to refund",

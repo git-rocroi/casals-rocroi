@@ -2,6 +2,16 @@
 // Clau = text en català tal com apareix al codi. L'administració no es tradueix (sempre català).
 export const FAMILY = {
   es: {
+    "Tens un codi de descompte?": "¿Tienes un código de descuento?",
+    "Codi aplicat: ": "Código aplicado: ",
+    "Codi": "Código",
+    "Aplica": "Aplicar",
+    "Codi aplicat": "Código aplicado",
+    "S'aplica només si és més alt que el descompte familiar. Cal aplicar-lo abans de generar el pressupost.": "Solo se aplica si es superior al descuento familiar. Hay que aplicarlo antes de generar el presupuesto.",
+    "Descarrega el justificant de subvenció (Word)": "Descarga el justificante de subvención (Word)",
+    "Subvenció del ": "Subvención del ",
+    "La família paga ": "La familia paga ",
+
     "Baixes de dies": "Bajas por días",
     "Penalització": "Penalización",
     "Import a retornar": "Importe a devolver",

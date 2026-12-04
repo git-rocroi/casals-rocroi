@@ -321,6 +321,22 @@ export function buildRoutes(d) {
     await act(ctx, 'codi.treure', { inscription_id: ctx.params.id });
     ctx.json(200, r);
   });
+  add('POST', '/api/admin/inscriptions/:id/subvencio', 'admin', async (ctx) => {
+    const body = await ctx.body();
+    const r = await insc.setSubvencio(ctx.params.id, body?.pct, actorOf(ctx));
+    await act(ctx, 'subvencio.set', { inscription_id: ctx.params.id, pct: r.inscription.subvencio?.pct ?? 0 });
+    ctx.json(200, { ...r, inscription: await freshInscription(ctx, ctx.params.id) });
+  });
+
+  add('GET', '/api/inscriptions/:id/justificant-subvencio', 'user', async (ctx) => {
+    const { buf, filename, rec } = await contracts.justificantDocx(ctx.params.id, actorOf(ctx));
+    await act(ctx, 'justificant.docx', { inscription_id: rec.id, subject_user_id: rec.user_id });
+    ctx.send(200, buf, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+    });
+  });
+
   add('DELETE', '/api/inscriptions/:id/baixes/:date', 'user', async (ctx) => {
     const r = await insc.removeBaixa(ctx.params.id, ctx.params.date, actorOf(ctx));
     await act(ctx, 'inscription.baixa_eliminada', { inscription_id: ctx.params.id, date: ctx.params.date });

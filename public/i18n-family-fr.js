@@ -1,5 +1,15 @@
 // Traduction française (familles). Clé = texte catalan tel qu'il apparaît dans le code.
 export const FR = {
+    "Tens un codi de descompte?": "As-tu un code de réduction ?",
+    "Codi aplicat: ": "Code appliqué : ",
+    "Codi": "Code",
+    "Aplica": "Appliquer",
+    "Codi aplicat": "Code appliqué",
+    "S'aplica només si és més alt que el descompte familiar. Cal aplicar-lo abans de generar el pressupost.": "Il ne s'applique que s'il est supérieur à la réduction familiale. À appliquer avant de générer le devis.",
+    "Descarrega el justificant de subvenció (Word)": "Télécharge le justificatif de subvention (Word)",
+    "Subvenció del ": "Subvention de ",
+    "La família paga ": "La famille paie ",
+
     "Baixes de dies": "Désistements par jour",
     "Penalització": "Pénalité",
     "Import a retornar": "Montant à rembourser",
