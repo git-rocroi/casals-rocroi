@@ -1,5 +1,9 @@
 // Traduction française (familles). Clé = texte catalan tel qu'il apparaît dans le code.
 export const FR = {
+    "Casals, setmanes i dinar": "Camps, semaines et repas",
+    "Tria les setmanes, el tipus de casal i el servei de dinar. Les setmanes tancades (dijous anterior a les 00:00) no es poden modificar.": "Choisis les semaines, le type de camp et le service de repas. Les semaines fermées (le jeudi précédent à 00h00) ne peuvent plus être modifiées.",
+    "Revisa les setmanes i els serveis que has triat al pas de Logística. Pots generar un pressupost i acceptar-lo per fixar el preu.": "Vérifie les semaines et les services choisis à l'étape Logistique. Tu peux générer un devis et l'accepter pour fixer le prix.",
+
     " (tancada)": " (fermée)",
 
     "Tens un codi de descompte?": "As-tu un code de réduction ?",

@@ -432,7 +432,10 @@ function stepLogistics(ctx) {
   return h('div', {},
     fAcollida(ctx),
     fYesNo(ctx, 'logistics.pot_marxar_sol', t('L\'infant pot marxar a casa sense cap adult responsable?')),
-    l.pot_marxar_sol === false ? adultsEditor() : null);
+    l.pot_marxar_sol === false ? adultsEditor() : null,
+    h('h3', {}, t('Casals, setmanes i dinar')),
+    h('p', { class: 'small muted' }, t('Tria les setmanes, el tipus de casal i el servei de dinar. Les setmanes tancades (dijous anterior a les 00:00) no es poden modificar.')),
+    stepCalendar(ctx));
 }
 
 function weekDays(w) {
@@ -653,7 +656,7 @@ async function dashboardView() {
 }
 
 // ---------------------------------------------------------------- vista tutor: wizard
-const stepOfError = (p) => (p.startsWith('tutor.') ? 0 : p === 'participant.tutor_nif' ? 0 : p.startsWith('participant.') ? 1 : p.startsWith('logistics.') ? 2 : p === 'es_familia_monoparental' ? 3 : p.startsWith('calendar.') ? 5 : 4);
+const stepOfError = (p) => (p.startsWith('tutor.') ? 0 : p === 'participant.tutor_nif' ? 0 : p.startsWith('participant.') ? 1 : p.startsWith('logistics.') || p.startsWith('calendar.') ? 2 : p === 'es_familia_monoparental' ? 3 : 4);
 
 async function wizardView(id, step) {
   const { inscription } = await api('GET', `/api/inscriptions/${id}`);
@@ -760,8 +763,7 @@ async function wizardView(id, step) {
     }
 
     return h('div', {},
-      h('p', {}, t('Tria les setmanes i el servei de dinar. Veuràs el preu al moment i podràs generar un pressupost.')),
-      stepCalendar(c),
+      h('p', {}, t('Revisa les setmanes i els serveis que has triat al pas de Logística. Pots generar un pressupost i acceptar-lo per fixar el preu.')),
       codiBox(),
       h('div', { class: 'row tight' }, h('button', { class: 'accent', type: 'button', onclick: () => act(async () => {
         const r = await api('POST', `/api/inscriptions/${c.rec.id}/quotes`, {});
@@ -1244,8 +1246,7 @@ async function adminDetailView(id) {
       h('div', { class: 'card' }, h('h2', {}, 'Documents'), stepDocs(ctx)),
       h('div', { class: 'card' }, h('h2', {}, 'Dades del tutor/a'), stepTutor(ctx)),
       h('div', { class: 'card' }, h('h2', {}, 'Participant'), stepParticipant(ctx)),
-      h('div', { class: 'card' }, h('h2', {}, 'Logística, acollida i recollida'), stepLogistics(ctx)),
-      h('div', { class: 'card' }, h('h2', {}, 'Casals, setmanes i dinar'), stepCalendar(ctx)),
+      h('div', { class: 'card' }, h('h2', {}, 'Logística, acollida, recollida i setmanes'), stepLogistics(ctx)),
       h('div', { class: 'card' }, h('h2', {}, 'Consentiments (registre legal, només lectura)'),
         h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['Consentiment', 'Valor', 'Data i hora', 'IP'].map((t) => h('th', {}, t)))), h('tbody', {}, consentRows))));
   }
