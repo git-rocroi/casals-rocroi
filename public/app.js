@@ -483,6 +483,11 @@ function extrasVisibles(c) {
 function stepCalendar(ctx) {
   const c = ctx.rec.calendar;
   const cat = state.catalog;
+  // sense servei de dinar, els extres de dinar no es mostren ni es cobren: es desmarquen en el mateix moment
+  if (c.requereix_dinar !== true && (c.extras ?? []).length) {
+    const dinarIds = new Set((cat.extras ?? []).filter((x) => x.unit === 'dinar_setmana' || x.unit === 'dinar_dia').map((x) => x.id));
+    if ((c.extras ?? []).some((id) => dinarIds.has(id))) c.extras = c.extras.filter((id) => !dinarIds.has(id));
+  }
   const dayList = () => {
     const full = new Set(c.dinar_setmanes_completes);
     return h('fieldset', { class: 'fieldset' + (ctx.errors['calendar.dinar_setmanes_completes'] ? ' err' : '') },
