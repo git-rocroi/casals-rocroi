@@ -1097,3 +1097,21 @@ test('dies d\'assistència a l\'API: una setmana sense dies no es pressuposta; a
   assert.equal(q3.economy.total_brut, q1.economy.total_brut);
   assert.equal(q3.economy.suma_matins, q1.economy.suma_matins);
 });
+
+test('subvenció del 100 %: la família no paga res i el justificant ho diu; el justificant indica si hi ha dinar', async () => {
+  const { t, id } = await readyFamily('subv100@test.cat');
+  await uploadAll(t, id);
+  assert.equal((await adminJar.call('POST', `/api/admin/inscriptions/${id}/subvencio`, { pct: 100 })).status, 200);
+  const q = (await t.call('POST', `/api/inscriptions/${id}/quotes`, {})).data.quote;
+  assert.equal(q.economy.subvencio_pct, 100);
+  assert.equal(q.economy.familia_paga, 0);
+  await t.call('POST', `/api/inscriptions/${id}/quotes/${q.id}/accept`, { total_brut: q.economy.total_brut });
+  const doc = await t.call('GET', `/api/inscriptions/${id}/justificant-subvencio`);
+  assert.equal(doc.status, 200, JSON.stringify(doc.data));
+  const xml = readZip(Buffer.from(doc.data)).find((e) => e.name === 'word/document.xml').data.toString('utf8');
+  const text = [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('|');
+  assert.ok(text.includes('Total pagat: 0,00 €'), text);
+  assert.match(text, /Amb dinar: (Sí|No)/);
+  // restableix la subvenció per no afectar altres tests
+  await adminJar.call('POST', `/api/admin/inscriptions/${id}/subvencio`, { pct: 0 }).catch(() => {});
+});
