@@ -45,6 +45,20 @@ const slug = (s) =>
     .replace(/^_+|_+$/g, '')
     .slice(0, 40) || 'x';
 
+/**
+ * Clau per trobar el mateix infant en inscripcions anteriors: ignora accents, majúscules, signes de puntuació
+ * i l'ordre dels noms i cognoms (p. ex. «Núria Puig Roca» = «nuria roca puig»), i compara la data de naixement.
+ */
+export function childKeyOf(p) {
+  const tokens = [p?.infant_nom, p?.infant_cognoms]
+    .map((x) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’`]/g, '').toLowerCase())
+    .join(' ')
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .sort();
+  return [tokens.join(' '), String(p?.data_naixement ?? '').trim()].join('|');
+}
+
 export function createInscriptionService({ store, cry, catalog, config, settings, today = () => todayISO(config.timezone), closingDate = () => today() }) {
   const dir = store.dirs.inscriptions;
   const isExpired = (m) => !!(m?.expires_at && m.expires_at < today());
@@ -610,7 +624,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
 
   // ---------- documents de l'any anterior (mateix infant) ----------
   const CARRY_DOCS = ['identitat_infant', 'cat_salut']; // els que no caduquen cada any
-  const childKey = (p) => [p?.infant_nom, p?.infant_cognoms, p?.data_naixement].map((x) => String(x ?? '').trim().toLowerCase()).join('|');
+  const childKey = (p) => childKeyOf(p);
 
   /** Documents vigents i validats d'altres inscripcions del mateix compte i infant, que aquesta encara no té. */
   async function findPreviousDocs(rec) {
