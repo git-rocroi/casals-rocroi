@@ -74,7 +74,7 @@ Així el 2026 surten les 11 setmanes originals (22 juny → 4 setembre) i el 202
 
 L'any és automàtic: l'any en curs fins que acaba l'última setmana i, a partir d'aleshores, el següent. Es pot forçar amb `SEASON_YEAR=2026` a `.env`.
 En arrencar, el servidor mostra la temporada activa. Cada inscripció desa l'any (`season_year`) i el CSV l'inclou (`any_casal`).
-Quan comenci una temporada nova, arxiva o buida `storage/` (els identificadors de setmana `w01…` són relatius a l'any).
+Quan comenci una temporada nova, **no es buida `storage/`**: les famílies que repeteixen necessiten les inscripcions de l'any anterior per reutilitzar les dades i els documents. Els identificadors de setmana `w01…` són relatius a l'any, però això no fa falta tocar-ho. Fes una còpia de seguretat de `storage/` (i de `ENCRYPTION_KEY`) abans de començar la temporada.
 
 ## Caducitat dels documents
 
@@ -117,7 +117,7 @@ El llistat d'inscripcions té un filtre «Temporada (any)» que es combina amb l
 - Textos i llista del que han de portar: «Tarifes i configuració» → Correus automàtics. Revisa-ho abans que s'enviïn recordatoris.
 
 ## Documents de l'any anterior
-El DNI i la CatSalut validats i vigents d'una inscripció anterior del mateix infant (mateix nom, cognoms i data de naixement) es poden reutilitzar amb un botó a la pantalla de documents. Les fitxes d'autorització i de salut es tornen a demanar cada any.
+El DNI i la CatSalut validats i vigents d'una inscripció anterior del mateix infant (mateix nom, cognoms i data de naixement, i del mateix compte de família) es poden reutilitzar amb un botó a la pantalla de documents. Si el document ha caducat, la família i l'admin reben l'avís de caducitat i el document cal tornar-lo a pujar. Les fitxes d'autorització i de salut, i els consentiments, es tornen a demanar cada any.
 
 ## Pagament
 A «Tarifes i configuració» es configuren IBAN, Bizum, instruccions i, opcionalment, un botó de pagament en línia (enllaç https). Les famílies el veuen al pressupost acceptat.
