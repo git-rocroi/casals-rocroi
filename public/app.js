@@ -1536,6 +1536,7 @@ async function tariffsView() {
         orgField('email_confirmacio', 'Text de la confirmació (en enviar la inscripció)', { area: true }),
         orgField('email_recordatori', 'Text del recordatori (15 dies abans)', { area: true }),
         orgField('llista_portar', 'Què han de portar els infants (s\'insereix a {portar})', { area: true, hint: 'Revisa-ho abans que s\'enviin els recordatoris.' }),
+        h('p', {}, h('button', { onclick: saveOrg }, 'Desa els correus')),
         h('h3', {}, 'Traduccions dels correus (buit = es fa servir el català)'),
         ...[['es', 'Castellà'], ['fr', 'Francès'], ['en', 'Anglès']].flatMap(([l, nom]) => [
           h('h4', {}, nom),
