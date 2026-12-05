@@ -1305,7 +1305,8 @@ async function adminDetailView(id) {
 }
 
 async function placesView() {
-  const { tipus, weeks } = await api('GET', '/api/admin/places');
+  const { weeks: info } = await api('GET', '/api/admin/places');
+  const { tipus, weeks } = info;
   const inputs = new Map();
   const cell = (key, max) => {
     const inp = h('input', { type: 'number', min: '0', max: '9999', step: '1', value: max ?? '', placeholder: '∞', style: 'width:5em' });
@@ -1465,7 +1466,7 @@ async function tariffsView() {
     h('p', { class: 'small' }, `${weeks.length} setmanes: ${weeks[0]?.label} → ${weeks.at(-1)?.label}`),
     h('p', { class: 'muted small' }, 'Per seguretat no es pot canviar si ja hi ha pressupostos acceptats.'));
 
-  const smtpCard = () => h('div', { class: 'card' }, h('h2', {}, 'Servei de correu (SMTP)'),
+  const smtpCard = () => h('details', { class: 'card' }, h('summary', { class: 'demo-summary' }, h('strong', {}, 'Servei de correu (SMTP)'), ' (desplega per configurar-lo)'),
     h('p', { class: smtp.host || mail_configured ? 'muted' : 'note bad' }, mail_configured ? 'El correu està configurat. Es fa servir per a la recuperació de contrasenya.' : 'Correu sense configurar: les famílies no poden recuperar la contrasenya.'),
     h('div', { class: 'row' }, h('label', { class: 'field' }, 'Servidor SMTP', textIn(() => smtp.host, (v) => (smtp.host = v), { placeholder: 'smtp.exemple.com', autocomplete: 'off' })),
       h('label', { class: 'field' }, 'Port', h('input', { type: 'number', value: smtp.port, oninput: (e) => (smtp.port = e.target.value) })),
