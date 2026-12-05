@@ -12,6 +12,9 @@ export const acceptedQuote = (rec) => rec.contract?.quotes?.find((q) => q.status
  * Retorna null si falta algun preu (tarifa no configurada).
  */
 /** Llindar de setmanes (matí + tarda, diferents) a partir del qual es prepara una segona samarreta. */
+/** Extres de servei de dinar: només existeixen amb dinar (per setmana o per dia). */
+export const isDinarUnit = (u) => u === 'dinar_setmana' || u === 'dinar_dia';
+
 export function segonaSamarretaMin(catalog) {
   return Number(catalog?.segona_samarreta_min_setmanes) > 0 ? Number(catalog.segona_samarreta_min_setmanes) : 4;
 }
@@ -116,12 +119,13 @@ export function computeGross(cal, T, tierId, weeks = []) {
   for (const x of T.extras ?? []) {
     if (!x.active || !(cal.extras ?? []).includes(x.id)) continue;
     // extres de dinar (p. ex. menú halal): només amb servei de dinar, per setmana de dinar
-    if (x.unit === 'dinar_setmana' && cal.requereix_dinar !== true) continue;
-    const qty = x.unit === 'setmana' ? distinctWeeks : x.unit === 'dinar_setmana' ? (cal.dinar_setmanes_completes ?? []).length : 1;
+    if (isDinarUnit(x.unit) && cal.requereix_dinar !== true) continue;
+    // dies de dinar: 5 per cada setmana completa de dinar + els dies solts
+    const qty = x.unit === 'setmana' ? distinctWeeks : x.unit === 'dinar_setmana' ? lunchWeeks.length : x.unit === 'dinar_dia' ? lunchWeeks.length * 5 + lunchDays.length : 1;
     if (!qty) continue;
     const a = qty * cents(x.price);
     extres += a;
-    const per = x.unit === 'setmana' ? ` (${qty} setm. x ${x.price} EUR)` : x.unit === 'dinar_setmana' ? ` (${qty} setm. de dinar x ${x.price} EUR)` : '';
+    const per = x.unit === 'setmana' ? ` (${qty} setm. x ${x.price} EUR)` : x.unit === 'dinar_setmana' ? ` (${qty} setm. de dinar x ${x.price} EUR)` : x.unit === 'dinar_dia' ? ` (${qty} dies de dinar x ${x.price} EUR)` : '';
     lines.push({ key: 'extra', concept: x.label + per, detail: '', amount: eur(a) });
   }
 

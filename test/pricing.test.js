@@ -258,3 +258,16 @@ test('segona samarreta: a partir de 4 setmanes diferents (matí + tarda, sense r
   assert.equal(segonaSamarretaMin({}), 4);
   assert.equal(segonaSamarretaMin({ segona_samarreta_min_setmanes: 3 }), 3);
 });
+
+test('extres de dinar per dia: 5 dies per setmana completa de dinar més els dies solts', () => {
+  const ws = W(3);
+  const T = { ...DEF, extras: [{ id: 'halal_dia', label: 'Menú halal', price: 8, unit: 'dinar_dia', active: true }] };
+  const cat = { tariffs: T, weeks };
+  const base = { tipus_casal: TYPE.esportiu_estiu, setmanes_mati: ws, requereix_dinar: true, dinar_setmanes_completes: [ws[0]], dinar_dies_concrets: [] };
+  const sense = computeEconomy(withTier(rec({ ...base, extras: [] }), 'pvp'), cat, '2026-01-01');
+  const amb = computeEconomy(withTier(rec({ ...base, extras: ['halal_dia'], dinar_dies_concrets: ['2026-07-07', '2026-07-08'] }), 'pvp'), cat, '2026-01-01');
+  const sense2 = computeEconomy(withTier(rec({ ...base, dinar_dies_concrets: ['2026-07-07', '2026-07-08'], extras: [] }), 'pvp'), cat, '2026-01-01');
+  // 1 setmana completa (5 dies) + 2 dies solts = 7 dies x 8 €
+  assert.equal(amb.valor_total - sense2.valor_total, 56);
+  assert.ok(sense.valor_total >= 0);
+});

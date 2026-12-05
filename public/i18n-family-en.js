@@ -69,6 +69,7 @@ export const EN = {
     "Tardes": "Afternoons",
     "Dinars": "Lunches",
     "Extres": "Extras",
+    " per dia de dinar": " per lunch day",
     " per setmana de dinar": " per lunch week",
     "Factura": "Invoice",
     "Vull factura": "I want an invoice",

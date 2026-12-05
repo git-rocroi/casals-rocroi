@@ -71,6 +71,7 @@ export const FAMILY = {
     "Tardes": "Tardes",
     "Dinars": "Comidas",
     "Extres": "Extras",
+    " per dia de dinar": " por día de comedor",
     " per setmana de dinar": " por semana de comedor",
     "Factura": "Factura",
     "Vull factura": "Quiero factura",

@@ -195,7 +195,7 @@ function sanitizeCalendar(input, base, catalog) {
     out.dinar_setmanes_completes = [];
     out.dinar_dies_concrets = [];
     // les extres de dinar (menú halal…) només existeixen amb servei de dinar
-    const dinarExtras = new Set((catalog.tariffs?.extras ?? []).filter((x) => x.unit === 'dinar_setmana').map((x) => x.id));
+    const dinarExtras = new Set((catalog.tariffs?.extras ?? []).filter((x) => x.unit === 'dinar_setmana' || x.unit === 'dinar_dia').map((x) => x.id));
     out.extras = out.extras.filter((id) => !dinarExtras.has(id));
   }
   const full = new Set(out.dinar_setmanes_completes);

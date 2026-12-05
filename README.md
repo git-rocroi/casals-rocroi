@@ -183,6 +183,7 @@ Cap dada de negoci està fixada al codi: l'admin pot canviar des de `#/admin/tar
 
 ## Extres, segona samarreta i factura
 - **Menú halal** (o qualsevol extra amb unitat «Per setmana de dinar»): es cobra per cada setmana amb servei de dinar completa (`dinar_setmanes_completes`). Només és visible i es cobra si la família ha triat dinar. Es crea a «Tarifes i configuració» → Extres, amb preu 8 € i unitat «Per setmana de dinar».
+- **Extra per dia de dinar** (unitat «Per dia de dinar»): es cobra per cada dia de dinar, és a dir 5 per cada setmana completa de dinar més els dies solts.
 - **Segona samarreta**: si la inscripció té **4 o més setmanes diferents** (matí i tarda sense repetir), s'indica amb l'avís «⚠ 2a samarreta» a la llista d'inscripcions de l'admin i a la columna «Segona samarreta» de l'Excel. No té cost. El llindar és `segona_samarreta_min_setmanes` a `config/catalog.json`.
 - **Factura opcional**: al pas de contractació la família pot marcar «Vull factura». El text que hi apareix es configura a «Dades de l'organització» → «Text de la casella de factura». Es guarda a la inscripció com a `factura_solicitada` i apareix a l'Excel.
 
