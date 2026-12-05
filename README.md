@@ -189,6 +189,7 @@ Cap dada de negoci està fixada al codi: l'admin pot canviar des de `#/admin/tar
 
 ## Proves
 - `npm test` (`node --test`): tests de l'API, de tarifes, de grups, de correu, de baixes i del tancament de setmanes.
+- `npm run loadtest -- 3000 20 300`: prova de càrrega amb dades sintètiques (3.000 famílies, concurrència 20 i un pic de 300 enviaments alhora), en un directori temporal que s'esborra al final. No toca `storage/`.
 - Per a la prova de la interfície, arrencar el servidor amb una carpeta de dades temporal (`STORAGE_DIR`) i una clau de prova; no fer-la servir amb dades reals.
 - En una prova sense dades reals, és recomanable provar la contractació completa: dades, documents, calendari (pas 3), codi, pressupost, acceptació, pagament, alta, factura i justificant.
 

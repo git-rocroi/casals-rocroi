@@ -1115,3 +1115,11 @@ test('subvenció del 100 %: la família no paga res i el justificant ho diu; el 
   // restableix la subvenció per no afectar altres tests
   await adminJar.call('POST', `/api/admin/inscriptions/${id}/subvencio`, { pct: 0 }).catch(() => {});
 });
+
+test('exportació de la selecció a Excel (POST amb els ids al cos): 400 sense ids; 200 amb xlsx', async () => {
+  const { id } = await readyFamily('seleccio-xls@test.cat');
+  assert.equal((await adminJar.call('POST', '/api/admin/export-seleccio.xlsx', { ids: [] })).status, 400);
+  const ok = await adminJar.call('POST', '/api/admin/export-seleccio.xlsx', { ids: [id, 'no-es-uuid'] });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.match(ok.headers.get('content-type'), /spreadsheetml/);
+});

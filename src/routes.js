@@ -476,8 +476,10 @@ export function buildRoutes(d) {
     });
   });
 
-  add('GET', '/api/admin/export-seleccio.xlsx', 'admin', async (ctx) => {
-    const ids = String(ctx.query.ids ?? '').split(',').map((x) => x.trim()).filter(isUuid).slice(0, 5000);
+  // POST amb els ids al cos (una selecció gran no cap a l'URL)
+  add('POST', '/api/admin/export-seleccio.xlsx', 'admin', async (ctx) => {
+    const body = await ctx.body();
+    const ids = (Array.isArray(body?.ids) ? body.ids : []).map((x) => String(x).trim()).filter(isUuid).slice(0, 5000);
     if (!ids.length) throw new HttpError(400, 'no_selection', 'Cal seleccionar almenys una inscripció');
     const buf = await insc.selectionXlsx(ids);
     await act(ctx, 'admin.export', { seleccio: ids.length });

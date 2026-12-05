@@ -997,10 +997,18 @@ async function adminListView() {
   const exportLink = h('a', { class: 'btn secondary', href: '#' }, 'Exporta CSV (Excel)');
   const selIds = new Set();
   const selCount = h('span', { class: 'small muted' }, '');
-  const selXlsxBtn = h('a', { class: 'btn secondary', href: '#', onclick: (e) => { if (!selIds.size) { e.preventDefault(); toast('Selecciona almenys una inscripció', true); } } }, 'Exporta la selecció a Excel');
+  const exportSeleccio = async () => {
+    if (!selIds.size) return toast('Selecciona almenys una inscripció', true);
+    try {
+      const res = await fetch('/api/admin/export-seleccio.xlsx', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [...selIds] }) });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error?.message ?? 'No s\'ha pogut exportar');
+      const a = h('a', { href: URL.createObjectURL(await res.blob()), download: 'seleccio.xlsx' });
+      document.body.append(a); a.click(); a.remove();
+    } catch (e) { toast(e.message, true); }
+  };
+  const selXlsxBtn = h('button', { class: 'secondary', type: 'button', onclick: exportSeleccio }, 'Exporta la selecció a Excel');
   const updateSel = () => {
     selCount.textContent = selIds.size ? `${selIds.size} seleccionades` : '';
-    selXlsxBtn.href = `/api/admin/export-seleccio.xlsx?ids=${[...selIds].join(',')}`;
   };
   const weekLink = h('a', { class: 'btn accent', href: '#', hidden: true }, 'Exporta la setmana (Excel)');
   const weekPdfLink = h('a', { class: 'btn accent', href: '#', hidden: true }, 'Exporta la setmana (PDF)');

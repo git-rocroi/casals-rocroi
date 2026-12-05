@@ -12,6 +12,7 @@
     "dev": "node --watch src/index.js",
     "test": "node --test",
     "gen-key": "node scripts/gen-key.js",
-    "create-admin": "node scripts/create-admin.js"
+    "create-admin": "node scripts/create-admin.js",
+    "loadtest": "node scripts/loadtest.js"
   }
 }
