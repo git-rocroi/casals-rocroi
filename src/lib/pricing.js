@@ -66,11 +66,15 @@ export function computeGross(cal, T, tierId, weeks = []) {
   const factorDies = (w) => (T.dies_pct?.[nDies(w)] ?? DIES_PCT_DEFAULT[nDies(w)] ?? 100) / 100;
   let mati = 0;
   for (const [g, ws] of Object.entries(byGroup)) {
-    // preu del paquet de k setmanes, escalat per les setmanes equivalents (suma dels percentatges de dies)
-    const pk = bundlePrice(T.prices.mati[g]?.[tierId], ws.length);
+    // cada setmana (per posició dins del grup) té el seu preu: la diferència entre el paquet de k i de k-1 setmanes
     let amount = 0;
-    if (pk === null) pendents = true;
-    else amount = Math.round((pk * ws.reduce((s, w) => s + factorDies(w), 0)) / ws.length);
+    ws.forEach((w, i) => {
+      const pk = bundlePrice(T.prices.mati[g]?.[tierId], i + 1);
+      const pPrev = bundlePrice(T.prices.mati[g]?.[tierId], i);
+      if (pk === null || pPrev === null) { pendents = true; return; }
+      amount += (pk - pPrev) * factorDies(w);
+    });
+    amount = Math.round(amount);
     mati += amount;
     const types = [...new Set(ws.map(typeOf))];
     const parcials = ws.some((w) => nDies(w) < 5);

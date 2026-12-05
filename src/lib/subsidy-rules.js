@@ -17,7 +17,8 @@ const cents = (n) => Math.round(n * 100) / 100;
 /** Dies de la setmana de casal (matí). Per defecte, els 5 dies. */
 export const DIES_SETMANA = ['DLL', 'DM', 'DX', 'DJ', 'DV'];
 /** Percentatge del preu setmanal segons els dies d'assistència (editable des de l'admin). */
-export const DIES_PCT_DEFAULT = { 1: 50, 2: 60, 3: 80, 4: 100, 5: 100 };
+// cada dia que no hi va resta el 20 % del preu de la setmana
+export const DIES_PCT_DEFAULT = { 1: 20, 2: 40, 3: 60, 4: 80, 5: 100 };
 
 /** Afegeix a l'economia la part subvencionada i la que paga la família, sobre el valor total (ja amb descomptes i baixes). */
 export function subvencioEconomy(rec, valorTotal) {

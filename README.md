@@ -176,8 +176,8 @@ Cap dada de negoci està fixada al codi: l'admin pot canviar des de `#/admin/tar
 
 ## Dies d'assistència per setmana de matí
 - A cada setmana de matí triada, la família marca els **dies que hi assisteix** (Dl a Dv). Per defecte són els 5 dies (setmana completa).
-- El preu de la setmana és el **percentatge dels dies** segons la taula de l'admin (`#/admin/tarifes`): 1 dia 50 %, 2 dies 60 %, 3 dies 80 %, 4 o 5 dies 100 %.
-- Amb diverses setmanes, el preu del paquet de matí s'escala per les setmanes equivalents (suma dels percentatges). La tarda i el dinar no canvien amb els dies.
+- Cada setmana de matí té el seu preu (el que fixa l'admin per a aquella posició). Si la família no hi va tots els dies, es resta el **20 % del preu de la setmana per cada dia que no hi va**: 1 dia 20 %, 2 dies 40 %, 3 dies 60 %, 4 dies 80 %, 5 dies 100 %. Els percentatges són editables a `#/admin/tarifes`.
+- La tarda i el dinar no canvien amb els dies.
 - El descompte de **tot el dia** (matí + tarda + dinar) només s'aplica a les setmanes completes (5 dies).
 - Una baixa només es pot registrar en un dia que l'infant té assignat aquella setmana. El cost del dia és el preu del casal entre els dies totals d'assistència.
 

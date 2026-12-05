@@ -197,21 +197,23 @@ test('editor de tarifes: validació, fusió i inicialització de temporades nove
   }
 });
 
-test('dies d\'assistència: 1, 2 o 3 dies cobren el % del preu setmanal (50/60/80); 4 o 5 dies són setmana completa; el % és editable', () => {
+test('dies d\'assistència: cada dia que no hi va resta el 20 % del preu de la setmana; 5 dies és setmana completa; el % és editable', () => {
   const ws = W(2);
   const cal = (dies) => ({ tipus_casal: TYPE.esportiu_estiu, setmanes_mati: ws, dies_setmana: dies });
-  const full = computeEconomy(withTier(rec(cal({})), 'pvp'), catalog, '2026-01-01').suma_matins;
+  const mati = (c, cat = catalog) => computeEconomy(withTier(rec(c), 'pvp'), cat, '2026-01-01').suma_matins;
   const close = (a, b) => assert.ok(Math.abs(a - b) < 0.01, `${a} ~ ${b}`);
-  // 2 setmanes: la 1a amb 1 dia (50 %), la 2a completa -> (0,5 + 1) / 2 del paquet
-  close(computeEconomy(withTier(rec(cal({ [ws[0]]: ['DLL'] })), 'pvp'), catalog, '2026-01-01').suma_matins, full * 0.75);
-  // dues setmanes amb 2 dies (60 %) i 3 dies (80 %)
-  close(computeEconomy(withTier(rec(cal({ [ws[0]]: ['DLL', 'DM'], [ws[1]]: ['DLL', 'DM', 'DX'] })), 'pvp'), catalog, '2026-01-01').suma_matins, full * (0.6 + 0.8) / 2);
-  // 4 dies = setmana completa
-  close(computeEconomy(withTier(rec(cal({ [ws[0]]: ['DLL', 'DM', 'DX', 'DJ'] })), 'pvp'), catalog, '2026-01-01').suma_matins, full);
+  // preu de cada setmana per separat (posició 1 i 2 del grup)
+  const p1 = mati({ tipus_casal: TYPE.esportiu_estiu, setmanes_mati: [ws[0]] });
+  const p2 = mati(cal({})) - p1;
+  // 2 setmanes: la 1a amb 1 dia (20 %), la 2a completa
+  close(mati(cal({ [ws[0]]: ['DLL'] })), p1 * 0.2 + p2);
+  // la 1a amb 2 dies (40 %) i la 2a amb 3 dies (60 %)
+  close(mati(cal({ [ws[0]]: ['DLL', 'DM'], [ws[1]]: ['DLL', 'DM', 'DX'] })), p1 * 0.4 + p2 * 0.6);
+  // 4 dies = 80 %; 5 dies = setmana completa
+  close(mati(cal({ [ws[0]]: ['DLL', 'DM', 'DX', 'DJ'] })), p1 * 0.8 + p2);
   // el percentatge es pot canviar des de l'admin
-  const T2 = { ...DEF, dies_pct: { ...DEF.dies_pct, 1: 40 } };
-  const cat2 = { tariffs: T2, weeks };
-  close(computeEconomy(withTier(rec(cal({ [ws[0]]: ['DLL'] })), 'pvp'), cat2, '2026-01-01').suma_matins, full * (0.4 + 1) / 2);
+  const T2 = { ...DEF, dies_pct: { ...DEF.dies_pct, 1: 30 } };
+  close(mati(cal({ [ws[0]]: ['DLL'] }), { tariffs: T2, weeks }), p1 * 0.3 + p2);
 });
 
 test('dies d\'assistència: el descompte de tot el dia només compta les setmanes completes', () => {
@@ -228,7 +230,7 @@ test('tarifes: els percentatges per dies es fusionen i es validen (0-100)', () =
   const { next } = mergeTariffs(DEF, { dies_pct: { 1: 45, 3: 85 } });
   assert.equal(next.dies_pct['1'], 45);
   assert.equal(next.dies_pct['3'], 85);
-  assert.equal(next.dies_pct['2'], 60);
+  assert.equal(next.dies_pct['2'], 40);
   const bad = mergeTariffs(DEF, { dies_pct: { 2: 150 } });
   assert.ok(bad.errors.length > 0);
 });
