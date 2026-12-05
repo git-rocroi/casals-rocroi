@@ -181,6 +181,11 @@ Cap dada de negoci està fixada al codi: l'admin pot canviar des de `#/admin/tar
 - El descompte de **tot el dia** (matí + tarda + dinar) només s'aplica a les setmanes completes (5 dies).
 - Una baixa només es pot registrar en un dia que l'infant té assignat aquella setmana. El cost del dia és el preu del casal entre els dies totals d'assistència.
 
+## Extres, segona samarreta i factura
+- **Menú halal** (o qualsevol extra amb unitat «Per setmana de dinar»): es cobra per cada setmana amb servei de dinar completa (`dinar_setmanes_completes`). Només és visible i es cobra si la família ha triat dinar. Es crea a «Tarifes i configuració» → Extres, amb preu 8 € i unitat «Per setmana de dinar».
+- **Segona samarreta**: si la inscripció té **4 o més setmanes diferents** (matí i tarda sense repetir), s'indica amb l'avís «⚠ 2a samarreta» a la llista d'inscripcions de l'admin i a la columna «Segona samarreta» de l'Excel. No té cost. El llindar és `segona_samarreta_min_setmanes` a `config/catalog.json`.
+- **Factura opcional**: al pas de contractació la família pot marcar «Vull factura». El text que hi apareix es configura a «Dades de l'organització» → «Text de la casella de factura». Es guarda a la inscripció com a `factura_solicitada` i apareix a l'Excel.
+
 ## Proves
 - `npm test` (`node --test`): tests de l'API, de tarifes, de grups, de correu, de baixes i del tancament de setmanes.
 - Per a la prova de la interfície, arrencar el servidor amb una carpeta de dades temporal (`STORAGE_DIR`) i una clau de prova; no fer-la servir amb dades reals.

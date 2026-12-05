@@ -234,3 +234,27 @@ test('tarifes: els percentatges per dies es fusionen i es validen (0-100)', () =
   const bad = mergeTariffs(DEF, { dies_pct: { 2: 150 } });
   assert.ok(bad.errors.length > 0);
 });
+
+test('extres de dinar (menú halal): només amb servei de dinar i per setmana de dinar', () => {
+  const ws = W(3);
+  const T = { ...DEF, extras: [{ id: 'halal', label: 'Menú halal', price: 8, unit: 'dinar_setmana', active: true }] };
+  const cat = { tariffs: T, weeks };
+  const base = { tipus_casal: TYPE.esportiu_estiu, setmanes_mati: ws, requereix_dinar: true, dinar_setmanes_completes: [ws[0], ws[1]] };
+  const sense = computeEconomy(withTier(rec({ ...base, extras: [] }), 'pvp'), cat, '2026-01-01');
+  const amb = computeEconomy(withTier(rec({ ...base, extras: ['halal'] }), 'pvp'), cat, '2026-01-01');
+  assert.equal(amb.valor_total - sense.valor_total, 16);
+  assert.ok(amb.lines.some((l) => l.key === 'extra' && /Menú halal/.test(l.concept)));
+  // sense servei de dinar l'extra no es cobra
+  const noDinar = computeEconomy(withTier(rec({ ...base, requereix_dinar: false, dinar_setmanes_completes: [], extras: ['halal'] }), 'pvp'), cat, '2026-01-01');
+  assert.equal(noDinar.lines.filter((l) => l.key === 'extra').length, 0);
+});
+
+test('segona samarreta: a partir de 4 setmanes diferents (matí + tarda, sense repetir)', async () => {
+  const { segonaSamarreta, segonaSamarretaMin } = await import('../src/lib/pricing.js');
+  const ws = W(5).map((x) => x);
+  assert.equal(segonaSamarreta({ setmanes_mati: ws.slice(0, 3), setmanes_tarda: [] }, 4), false);
+  assert.equal(segonaSamarreta({ setmanes_mati: ws.slice(0, 2), setmanes_tarda: ws.slice(1, 4) }, 4), true);
+  assert.equal(segonaSamarreta({ setmanes_mati: ws.slice(0, 3), setmanes_tarda: ws.slice(0, 3) }, 4), false);
+  assert.equal(segonaSamarretaMin({}), 4);
+  assert.equal(segonaSamarretaMin({ segona_samarreta_min_setmanes: 3 }), 3);
+});

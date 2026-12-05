@@ -11,6 +11,17 @@ export const acceptedQuote = (rec) => rec.contract?.quotes?.find((q) => q.status
  * següent, sense tornar-lo a reduir (p. ex. amb m=5: cada setmana a partir de la 6a costa preu(5) - preu(4)).
  * Retorna null si falta algun preu (tarifa no configurada).
  */
+/** Llindar de setmanes (matí + tarda, diferents) a partir del qual es prepara una segona samarreta. */
+export function segonaSamarretaMin(catalog) {
+  return Number(catalog?.segona_samarreta_min_setmanes) > 0 ? Number(catalog.segona_samarreta_min_setmanes) : 4;
+}
+
+/** Cert si la inscripció té prou setmanes per a la segona samarreta (sense cost). */
+export function segonaSamarreta(cal, min = 4) {
+  const n = new Set([...(cal?.setmanes_mati ?? []), ...(cal?.setmanes_tarda ?? [])]).size;
+  return n >= min;
+}
+
 export function bundlePrice(arr, n) {
   if (n <= 0) return 0;
   if (!Array.isArray(arr) || !arr.length) return null;
@@ -104,11 +115,14 @@ export function computeGross(cal, T, tierId, weeks = []) {
   const distinctWeeks = new Set([...(cal.setmanes_mati ?? []), ...(cal.setmanes_tarda ?? [])]).size;
   for (const x of T.extras ?? []) {
     if (!x.active || !(cal.extras ?? []).includes(x.id)) continue;
-    const qty = x.unit === 'setmana' ? distinctWeeks : 1;
+    // extres de dinar (p. ex. menú halal): només amb servei de dinar, per setmana de dinar
+    if (x.unit === 'dinar_setmana' && cal.requereix_dinar !== true) continue;
+    const qty = x.unit === 'setmana' ? distinctWeeks : x.unit === 'dinar_setmana' ? (cal.dinar_setmanes_completes ?? []).length : 1;
     if (!qty) continue;
     const a = qty * cents(x.price);
     extres += a;
-    lines.push({ key: 'extra', concept: x.unit === 'setmana' ? `${x.label} (${qty} setm. x ${x.price} EUR)` : x.label, detail: '', amount: eur(a) });
+    const per = x.unit === 'setmana' ? ` (${qty} setm. x ${x.price} EUR)` : x.unit === 'dinar_setmana' ? ` (${qty} setm. de dinar x ${x.price} EUR)` : '';
+    lines.push({ key: 'extra', concept: x.label + per, detail: '', amount: eur(a) });
   }
 
   // descompte "casal tot el dia + dinar": setmanes amb matí + tarda + dinar de setmana completa

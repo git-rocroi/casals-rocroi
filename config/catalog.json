@@ -33,5 +33,6 @@
     "Altres"
   ],
   "max_payments": 11,
-  "min_age_dni_required": 14
+  "min_age_dni_required": 14,
+  "segona_samarreta_min_setmanes": 4
 }

@@ -156,7 +156,7 @@ export function mergeTariffs(cur, input, { casalTypes = Object.keys(cur.type_gro
       let uid = id;
       for (let i = 2; seen.has(uid); i++) uid = `${id}_${i}`;
       seen.add(uid);
-      out.push({ id: uid, label, price, unit: x.unit === 'setmana' ? 'setmana' : 'inscripcio', active: x.active !== false });
+      out.push({ id: uid, label, price, unit: x.unit === 'setmana' ? 'setmana' : x.unit === 'dinar_setmana' ? 'dinar_setmana' : 'inscripcio', active: x.active !== false });
     }
     next.extras = out;
   }

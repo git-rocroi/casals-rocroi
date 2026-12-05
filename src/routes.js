@@ -7,6 +7,7 @@ import { normEmail } from './lib/accounts.js';
 import { DOCS } from './lib/schema.js';
 import { isUuid } from './lib/inscriptions.js';
 import { parseMonitors } from './lib/settings.js';
+import { segonaSamarretaMin } from './lib/pricing.js';
 
 export const SESSION_COOKIE = 'sid';
 
@@ -79,6 +80,8 @@ export function buildRoutes(d) {
       tiers: catalog.tariffs.tiers,
       min_age_dni_required: catalog.min_age_dni_required,
       max_upload_bytes: config.maxUploadBytes,
+      factura_text: settings.current().org.factura_text ?? '',
+      segona_samarreta_min_setmanes: segonaSamarretaMin(catalog),
       docs: Object.entries(DOCS).map(([key, v]) => ({ key, label: v.label, required: !!v.required, multiple: !!v.multiple, expires: !!v.expires })),
     });
   });

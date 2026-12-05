@@ -194,6 +194,9 @@ function sanitizeCalendar(input, base, catalog) {
   if (out.requereix_dinar !== true) {
     out.dinar_setmanes_completes = [];
     out.dinar_dies_concrets = [];
+    // les extres de dinar (menú halal…) només existeixen amb servei de dinar
+    const dinarExtras = new Set((catalog.tariffs?.extras ?? []).filter((x) => x.unit === 'dinar_setmana').map((x) => x.id));
+    out.extras = out.extras.filter((id) => !dinarExtras.has(id));
   }
   const full = new Set(out.dinar_setmanes_completes);
   out.dinar_dies_concrets = out.dinar_dies_concrets
@@ -219,6 +222,7 @@ export function emptyForm() {
     logistics: { servei_acollida: false, acollida_dies: [], pot_marxar_sol: null, adults_autoritzats: [] },
     calendar: sanitizeCalendar({}, {}, { weeks: [], casal_types: [] }),
     es_familia_monoparental: null,
+    factura_solicitada: false,
   };
 }
 
@@ -231,6 +235,7 @@ export function sanitizeForm(body, cur, catalog, { isAdmin, userEmail }) {
     logistics: applySection(LOGISTICS_SPEC, b.logistics, cur.logistics),
     calendar: sanitizeCalendar(b.calendar, cur.calendar, catalog),
     es_familia_monoparental: 'es_familia_monoparental' in b ? bool(b.es_familia_monoparental) : cur.es_familia_monoparental,
+    factura_solicitada: 'factura_solicitada' in b ? bool(b.factura_solicitada) : cur.factura_solicitada === true,
   };
   next.logistics.adults_autoritzats =
     b.logistics && 'adults_autoritzats' in b.logistics ? sanitizeAdults(b.logistics.adults_autoritzats) : cur.logistics.adults_autoritzats ?? [];

@@ -8,7 +8,7 @@ const TARDA = 'Tarda';
 import {
   DOCS, CONSENT_KEYS, SENSITIVE_PARTICIPANT, emptyForm, sanitizeForm, sanitizeAdmin, sanitizePayments, validateSubmit, isoDate, ageOn, EXPIRY_MIN, EXPIRY_MAX,
 } from './schema.js';
-import { computeEconomy, acceptedQuote, round2 } from './pricing.js';
+import { computeEconomy, acceptedQuote, round2, segonaSamarreta, segonaSamarretaMin } from './pricing.js';
 import { contractStatus, newContract } from './contracts.js';
 import { buildZip } from './zip.js';
 import { ACOLLIDA_DIES } from './schema.js';
@@ -192,6 +192,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     logistics: { ...rec.logistics, adults_autoritzats: dec.adults },
     calendar: rec.calendar,
     es_familia_monoparental: rec.es_familia_monoparental,
+    factura_solicitada: rec.factura_solicitada === true,
   });
   const consentValues = (rec) => Object.fromEntries(CONSENT_KEYS.map((k) => [k, rec.consents?.[k]?.value ?? null]));
 
@@ -205,6 +206,7 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     dec.adults = adults_autoritzats;
     rec.calendar = form.calendar;
     rec.es_familia_monoparental = form.es_familia_monoparental;
+    rec.factura_solicitada = form.factura_solicitada === true;
   }
 
   function docState(rec) {
@@ -349,6 +351,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
       docs_completa: docsComplete(rec, st),
       docs_caducats: Object.entries(st).filter(([, v]) => v === 'caducat').map(([k]) => k),
       samarreta_entregada: !!rec.admin.control_samarretes_entregades,
+      segona_samarreta: segonaSamarreta(c, segonaSamarretaMin(catalog)),
+      factura_solicitada: rec.factura_solicitada === true,
       created_at: rec.created_at,
       updated_at: rec.updated_at,
       submitted_at: rec.submitted_at,
@@ -1187,6 +1191,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
     add('Línia 2', ({ rec }) => rec.tutor.adreca_linia_2);
     add('Com ens has conegut?', ({ rec }) => rec.tutor.com_ens_has_conegut);
     add('Control samarretes entregades', ({ rec }) => yn(!!rec.admin.control_samarretes_entregades));
+    add('Segona samarreta (4 o més setmanes)', ({ s }) => yn(!!s.segona_samarreta));
+    add('Factura sol·licitada', ({ s }) => yn(!!s.factura_solicitada));
 
     // 6. pagaments 4 en endavant
     for (let n = 4; n <= catalog.max_payments; n++) pagament(n);

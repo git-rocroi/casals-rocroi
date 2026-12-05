@@ -296,7 +296,7 @@ function makeCtx(rec, { isAdmin = false } = {}) {
   };
   const buildPatch = () => {
     const r = ctx.rec;
-    const body = { tutor: r.tutor, participant: r.participant, logistics: r.logistics, calendar: r.calendar, es_familia_monoparental: r.es_familia_monoparental };
+    const body = { tutor: r.tutor, participant: r.participant, logistics: r.logistics, calendar: r.calendar, es_familia_monoparental: r.es_familia_monoparental, factura_solicitada: r.factura_solicitada === true };
     if (!isAdmin) body.consents = ctx.consentVals;
     return body;
   };
@@ -307,7 +307,7 @@ function makeCtx(rec, { isAdmin = false } = {}) {
     const safe = sentVersion === undefined ? !ctx.dirty && !ctx.inflight : sentVersion === ctx.version;
     if (safe) {
       let changed = false;
-      for (const sec of ['tutor', 'participant', 'logistics', 'calendar', 'es_familia_monoparental']) {
+      for (const sec of ['tutor', 'participant', 'logistics', 'calendar', 'es_familia_monoparental', 'factura_solicitada']) {
         if (JSON.stringify(ctx.rec[sec]) !== JSON.stringify(srv[sec])) { ctx.rec[sec] = srv[sec]; changed = true; }
       }
       if (changed) ctx.rerender();
@@ -475,6 +475,11 @@ function weekDays(w) {
   return out;
 }
 
+// extres visibles: els de dinar (p. ex. menú halal) només si la família té servei de dinar
+function extrasVisibles(c) {
+  return (state.catalog.extras ?? []).filter((x) => x.unit !== 'dinar_setmana' || c.requereix_dinar === true);
+}
+
 function stepCalendar(ctx) {
   const c = ctx.rec.calendar;
   const cat = state.catalog;
@@ -510,16 +515,16 @@ function stepCalendar(ctx) {
     h('h3', {}, t('Servei de dinar')),
     fYesNo(ctx, 'calendar.requereix_dinar', t('Necessites servei de dinar?'), { hint: `${t('Preus del servei de dinar: 1 setmana: ')}${cat.lunch.per_week}${t('€; 1 dia: ')}${cat.lunch.per_day}€.` }),
     c.requereix_dinar === true ? [fWeeks(ctx, 'calendar.dinar_setmanes_completes', t('Setmanes completes de dinar')), dayList()] : null,
-    cat.extras?.length ? [h('h3', {}, t('Extres')),
+    extrasVisibles(c).length ? [h('h3', {}, t('Extres')),
       h('fieldset', { class: 'fieldset' }, h('legend', {}, t('Afegeix al pressupost')),
-        h('div', { class: 'choices' }, cat.extras.map((x) => h('label', {},
+        h('div', { class: 'choices' }, extrasVisibles(c).map((x) => h('label', {},
           h('input', { type: 'checkbox', checked: (c.extras ?? []).includes(x.id), onchange: (e) => {
             const set = new Set(c.extras ?? []);
             e.target.checked ? set.add(x.id) : set.delete(x.id);
             c.extras = [...set];
             ctx.changed();
             ctx.rerender();
-          } }), ` ${x.label} — ${x.price} €${x.unit === 'setmana' ? t(' per setmana') : ''}`))))] : null,
+          } }), ` ${x.label} — ${x.price} €${x.unit === 'setmana' ? t(' per setmana') : x.unit === 'dinar_setmana' ? t(' per setmana de dinar') : ''}`))))] : null,
     h('div', { class: 'card' }, h('h3', {}, t('Resum econòmic')), econBox(ctx)));
 }
 
@@ -789,9 +794,13 @@ async function wizardView(id, step) {
         h('p', { class: 'muted small' }, t('Les setmanes ja no es poden modificar. Per fer-hi canvis, contacta amb l\'organització.')));
     }
 
+    const facturaBox = () => h('div', { class: 'card' }, h('h3', {}, t('Factura')),
+      h('label', { class: 'inline' }, h('input', { type: 'checkbox', checked: c.rec.factura_solicitada === true, onchange: (e) => { c.rec.factura_solicitada = e.target.checked; c.changed(); } }), ' ', t('Vull factura')),
+      state.catalog.factura_text ? h('p', { class: 'small muted' }, state.catalog.factura_text) : null);
     return h('div', {},
       h('p', {}, t('Revisa les setmanes i els serveis que has triat al pas de Logística. Pots generar un pressupost i acceptar-lo per fixar el preu.')),
       codiBox(),
+      facturaBox(),
       h('div', { class: 'row tight' }, h('button', { class: 'accent', type: 'button', onclick: () => act(async () => {
         const r = await api('POST', `/api/inscriptions/${c.rec.id}/quotes`, {});
         c.errors = {};
@@ -1094,7 +1103,7 @@ async function adminListView() {
           h('td', {}, r.pagament_estat === 'pagat' ? chip('Pagat', 'ok') : chip('Pendent', 'warn')),
           h('td', {}, contractChip(r.contract_status), r.num_rebut ? h('div', { class: 'small muted' }, r.num_rebut) : r.num_pressupost ? h('div', { class: 'small muted' }, r.num_pressupost) : null),
           h('td', {}, r.docs_caducats.length ? chip(`⚠ Caducat: ${r.docs_caducats.map((k) => t(DOC_SHORT[k] ?? k)).join(', ')}`, 'bad') : r.docs_completa ? chip('Completa', 'ok') : chip('Incompleta', 'warn')),
-          h('td', {}, r.samarreta_entregada ? chip('Entregada', 'ok') : chip('Pendent', 'grey')),
+          h('td', {}, r.samarreta_entregada ? chip('Entregada', 'ok') : chip('Pendent', 'grey'), r.segona_samarreta ? h('div', { class: 'small' }, chip('⚠ 2a samarreta', 'warn')) : null),
           h('td', {}, r.status === 'submitted' ? chip('Enviada', 'ok') : chip('Esborrany', 'grey')),
           ...(adminFilters.week ? [gcell(r, 'mati'), gcell(r, 'tarda'), h('td', { class: 'small' }, r.avis_grup ? chip(r.avis_grup, 'bad') : '')] : []),
           h('td', {}, h('a', { class: 'btn small', href: `#/admin/i/${r.id}` }, 'Obre')))))));
@@ -1412,7 +1421,7 @@ async function tariffsView() {
     const row = (x) => h('tr', { class: x.active === false ? 'muted' : '' },
       h('td', {}, textIn(() => x.label, (v) => (x.label = v), { placeholder: 'p. ex. Samarreta oficial' })),
       h('td', {}, numIn(() => x.price, (v) => (x.price = v))),
-      h('td', {}, h('select', { onchange: (e) => (x.unit = e.target.value) }, h('option', { value: 'inscripcio', selected: x.unit !== 'setmana' }, 'Per inscripció'), h('option', { value: 'setmana', selected: x.unit === 'setmana' }, 'Per setmana de casal'))),
+      h('td', {}, h('select', { onchange: (e) => (x.unit = e.target.value) }, h('option', { value: 'inscripcio', selected: x.unit !== 'setmana' }, 'Per inscripció'), h('option', { value: 'setmana', selected: x.unit === 'setmana' }, 'Per setmana de casal'), h('option', { value: 'dinar_setmana', selected: x.unit === 'dinar_setmana' }, 'Per setmana de dinar'))),
       h('td', {}, h('label', {}, h('input', { type: 'checkbox', checked: x.active !== false, onchange: (e) => (x.active = e.target.checked) }), ' Actiu')));
     return h('div', { class: 'card' }, h('h2', {}, 'Extres (samarreta, material, menús…)'),
       h('p', { class: 'muted small' }, 'Productes que la família pot afegir al pressupost, amb preu fix per inscripció o per cada setmana de casal. Els inactius no es mostren a les famílies. No s\'esborren: així el històric de pressupostos i factures es manté.'),
@@ -1501,6 +1510,7 @@ async function tariffsView() {
         orgField('payment_instructions', 'Instruccions de pagament per a les famílies', { area: true }),
         orgField('grups_monitors', 'Monitors per grup (una línia per grup)', { area: true, hint: 'Un per línia, amb el format CODI=Nom del monitor. Per exemple: K02=LUCAS. Els codis són els que es trien per setmana a la llista d\'inscripcions.' }),
         h('label', { class: 'field' }, 'IVA inclòs en els preus (%)', numIn(() => org.vat_percent, (v) => (org.vat_percent = v)), h('div', { class: 'hint' }, '0 = operació exempta d\'IVA. Si és més gran, els preus s\'entenen amb IVA inclòs i la factura en mostra el desglossament. Confirma-ho amb la gestoria.')),
+        orgField('factura_text', 'Text de la casella de factura (família)', { area: true, hint: 'Es mostra a la família a la casella "Vull factura" del pas de contractació.' }),
         orgField('tax_note', 'Nota fiscal / IVA (peu dels documents)', { area: true, hint: 'P. ex. "Operació exempta d\'IVA segons l\'art. 20 de la Llei 37/1992". Confirmar amb la gestoria.' }),
         orgField('footer', 'Peu de pàgina addicional', { area: true }),
         h('button', { onclick: saveOrg }, 'Desa les dades')),
