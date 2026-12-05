@@ -59,7 +59,7 @@ export function childKeyOf(p) {
   return [tokens.join(' '), String(p?.data_naixement ?? '').trim()].join('|');
 }
 
-export function createInscriptionService({ store, cry, catalog, config, settings, today = () => todayISO(config.timezone), closingDate = () => today() }) {
+export function createInscriptionService({ store, cry, catalog, config, settings, today = () => todayISO(config.timezone), closingDate = () => today(), seasonCat = { forYear: () => catalog } }) {
   const dir = store.dirs.inscriptions;
   const isExpired = (m) => !!(m?.expires_at && m.expires_at < today());
 
@@ -253,7 +253,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   };
 
   function economy(rec, dec) {
-    const e = computeEconomy(rec, catalog, today(), rankOf(rec.id));
+    // cada inscripció es calcula amb el calendari i les tarifes de la seva temporada (fixos un cop acabada)
+    const e = computeEconomy(rec, seasonCat.forYear(rec.season_year ?? catalog.year), today(), rankOf(rec.id));
     const pagat = round2(dec.pagaments.reduce((s, p) => s + (p.import || 0), 0));
     // el que la família ha de pagar = serveis que queden + penalitzacions de les baixes
     const due = round2((e.familia_paga ?? e.valor_total) + (e.baixes?.penalitzacio ?? 0));
@@ -525,6 +526,8 @@ export function createInscriptionService({ store, cry, catalog, config, settings
 
   async function listAll(filters = {}) {
     await ensureIndex();
+    // una setmana («w01»…) es repeteix a cada temporada: si no s'indica l'any, es filtra per la temporada actual
+    if (filters.week && !filters.temporada) filters = { ...filters, temporada: String(catalog.year) };
     const rows = [...index.values()].map((e) => e.summary);
     const q = String(filters.q ?? '').trim().toLowerCase();
     const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -1278,8 +1281,9 @@ export function createInscriptionService({ store, cry, catalog, config, settings
   async function weeklyExport(filters, monitors = {}, format = 'xlsx') {
     const week = filters.week;
     if (!week) throw new HttpError(400, 'week_required', 'Cal seleccionar una setmana per exportar-la');
+    if (!filters.temporada) filters = { ...filters, temporada: String(catalog.year) };
     const items = await exportItems(filters);
-    const wl = weekLabel(week);
+    const wl = seasonCat.forYear(filters.temporada).weeks.find((w) => w.id === week)?.label ?? week;
     const DAYS = ['DLL', 'DM', 'DX', 'DJ', 'DV'];
     const wkInfo = catalog.weeks.find((w) => w.id === week);
     // dia de baixa: la columna del dia mostra BAIXA en lloc de Sí

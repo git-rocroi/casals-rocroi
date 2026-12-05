@@ -7,6 +7,7 @@ import { createUsers, createSessions, createAudit, createLimiter, normEmail } fr
 import { createInscriptionService } from './lib/inscriptions.js';
 import { loadCatalog, buildWeeks } from './lib/calendar.js';
 import { createTariffs } from './lib/tariffs.js';
+import { createSeasons } from './lib/seasons.js';
 import { createSettings } from './lib/settings.js';
 import { createContracts } from './lib/contracts.js';
 import { createMailer } from './lib/mailer.js';
@@ -40,7 +41,9 @@ export async function createApp(config, { catalog, closingDate } = {}) {
   const limiter = createLimiter();
   const settings = createSettings({ store, cry, catalog, buildWeeks });
   await settings.load();
-  const insc = createInscriptionService({ store, cry, catalog, config, settings, closingDate });
+  const seasons = createSeasons({ store, catalog, config });
+  await seasons.load();
+  const insc = createInscriptionService({ store, cry, catalog, config, settings, closingDate, seasonCat: seasons });
   const contracts = createContracts({ store, catalog, insc, settings, today: () => todayISO(config.timezone) });
   const mailer = createMailer(config, () => settings.smtpEffective());
   const resets = createResets({ store, minutes: config.resetMinutes });

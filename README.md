@@ -159,6 +159,12 @@ Cap dada de negoci està fixada al codi: l'admin pot canviar des de `#/admin/tar
 - El camp «Total pagat» del justificant és **només la part de la família** (0 € amb el 100 %, el 25 % del preu amb el 75 %). Aquesta regla és a `src/lib/subsidy-rules.js` (`total_pagat: 'part_familia'`). Si cal mostrar el preu total, canviar-ho a `'preu_total'`.
 - Subvenció i codi no es poden canviar amb un pressupost acceptat: cal anul·lar-lo primer. Qualsevol canvi de preu deixa els pressupostos oberts com a substituïts.
 
+## Temporades passades (congelades)
+- Cada temporada té les seves tarifes a `storage/data/tariffs_{any}.json`. Quan una temporada acaba (en arrencar el servidor amb un any nou), es desa una còpia fixa `storage/data/season_{any}.json` amb les setmanes, les tarifes i els tipus.
+- Els imports de les inscripcions d'una temporada passada es calculen amb la seva còpia fixa, no amb les tarifes ni les dates de l'any actual. Així els totals, els pendents i els exports d'anys anteriors no canvien.
+- El filtre de setmana de les llistes i l'exportació setmanal fan servir la temporada actual si no se n'indica cap (les setmanes es repeteixen cada any).
+- Pendent: les etiquetes de setmana de l'Excel de la selecció i del CSV encara surten de la temporada actual.
+
 ## Calendari i tancament de setmanes
 - Les setmanes, el tipus de casal i el dinar es trien al **pas 3 (Logística)**. El pas 6 (Contractació) només revisa el calendari i genera el pressupost.
 - **Tancament**: cada setmana es tanca el **dijous anterior a les 00:00** (hora de Madrid). Després d'aquest moment la família no pot afegir, treure ni canviar aquella setmana (el calendari la mostra desactivada, «tancada»). L'admin sí que la pot modificar.
