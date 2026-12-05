@@ -133,3 +133,7 @@ tr.row-grup td { background: #fff6cc; }
 
 /* L'atribut hidden sempre amaga l'element (també els botons amb classe .btn) */
 [hidden] { display: none !important; }
+
+/* Taules amples (llista d'inscripcions): l'última columna («Obre») es queda fixa a la dreta en fer scroll horitzontal */
+table.grid th:last-child, table.grid td:last-child { position: sticky; right: 0; z-index: 1; background: var(--card); box-shadow: -6px 0 6px -6px rgba(0, 0, 0, .18); }
+table.grid th:last-child { background: var(--tint); z-index: 3; }
