@@ -43,3 +43,31 @@ test('temporades passades: es congelen una vegada (setmanes, tarifes i tipus) i 
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('còpies de seguretat: si s\'esborra la còpia fixa o les tarifes d\'una temporada passada, es restauren en arrencar', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'seasons-bak-'));
+  const quiet = { log() {}, warn() {} };
+  try {
+    const store = await createStore(dir);
+    const config = { catalogFile: path.join(ROOT, 'config', 'catalog.json'), timezone: 'Europe/Madrid' };
+    const catalog = await loadCatalog(config.catalogFile, { year: 2027 });
+    const DEF = JSON.parse(await fs.readFile(path.join(ROOT, 'config', 'tariffs.default.json'), 'utf8'));
+    await fs.writeFile(path.join(store.dirs.data, 'tariffs_2026.json'), JSON.stringify({ ...DEF, _meta: { seeded_from: 'test' } }));
+    const first = createSeasons({ store, catalog, config, log: quiet });
+    await first.load();
+    const price = first.forYear(2026).tariffs.prices.mati[Object.keys(DEF.prices.mati)[0]].pvp[0];
+    const bakFile = path.join(store.dirs.root, 'backups', 'seasons', 'season_2026.json');
+    assert.ok(await store.readJSON(bakFile, null), 'la còpia de seguretat existeix');
+
+    // error: s'esborra la còpia fixa i les tarifes de 2026
+    await fs.rm(path.join(store.dirs.data, 'season_2026.json'));
+    await fs.rm(path.join(store.dirs.data, 'tariffs_2026.json'));
+    const second = createSeasons({ store, catalog, config, log: quiet });
+    await second.load();
+    assert.equal(second.forYear(2026).tariffs.prices.mati[Object.keys(DEF.prices.mati)[0]].pvp[0], price);
+    assert.ok(await store.readJSON(path.join(store.dirs.data, 'tariffs_2026.json'), null), 'tarifes regenerades');
+    assert.ok(await store.readJSON(path.join(store.dirs.data, 'season_2026.json'), null), 'còpia fixa restaurada');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

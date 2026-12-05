@@ -1129,7 +1129,6 @@ export function createInscriptionService({ store, cry, catalog, config, settings
 
   function buildTable(items) {
     const types = catalog.casal_types_all ?? catalog.casal_types;
-    const weeks = catalog.weeks;
     const cols = [];
     const add = (header, fn) => cols.push([header, fn]);
     const pay = (n) => ({ dec }) => dec.pagaments.find((p) => p.numero_pagament === n);
@@ -1155,9 +1154,13 @@ export function createInscriptionService({ store, cry, catalog, config, settings
 
     // 2. tipus de casal i setmanes
     for (const tp of types) add(tp, ({ s }) => (s.tipus.includes(tp) ? 'Sí' : ''));
-    for (const w of weeks) add(`MATÍ: ${w.label}`, ({ rec }) => (rec.calendar.setmanes_mati.includes(w.id) ? 'Sí' : ''));
-    for (const w of weeks) add(`TARDA: ${w.label}`, ({ rec }) => (rec.calendar.setmanes_tarda.includes(w.id) ? 'Sí' : ''));
-    for (const w of weeks) add(`DINAR: ${w.label}`, ({ rec }) => (rec.calendar.dinar_setmanes_completes.includes(w.id) ? 'Sí' : ''));
+    // les etiquetes de setmana són les de la temporada de cada inscripció; si hi ha més d'una temporada, el títol porta l'any
+    const yearsIn = [...new Set(items.map((it) => it.rec.season_year ?? catalog.year))].sort();
+    const multi = yearsIn.length > 1;
+    const weekCols = (kind, pick) => yearsIn.forEach((y) => seasonCat.forYear(y).weeks.forEach((w) => add(`${kind}: ${multi ? `${y} · ` : ''}${w.label}`, ({ rec }) => ((rec.season_year ?? catalog.year) === y && pick(rec).includes(w.id) ? 'Sí' : ''))));
+    weekCols('MATÍ', (r) => r.calendar.setmanes_mati);
+    weekCols('TARDA', (r) => r.calendar.setmanes_tarda);
+    weekCols('DINAR', (r) => r.calendar.dinar_setmanes_completes);
     add('Dinar: dies concrets', ({ rec }) => rec.calendar.dinar_dies_concrets.join(' | '));
 
     // 3. econòmiques i pagaments 1-3

@@ -1,23 +1,35 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { loadCatalog } from './calendar.js';
 import { applyTypes } from './tariffs.js';
 
 /**
- * Temporades passades congelades (opció A).
- * Cada any té `storage/data/tariffs_{any}.json` (preus i tipus) i les setmanes es calculen dels ancoratges de la temporada.
- * Quan una temporada acaba, es desa una còpia fixa `storage/data/season_{any}.json` amb les setmanes, les tarifes i els tipus,
- * de manera que els imports, les etiquetes i els exports d'aquella temporada no canvien quan canvien els preus o les dates de l'any actual.
- * Les inscripcions de la temporada actual fan servir el catàleg en viu (`catalog`).
+ * Temporades passades congelades.
+ * - `storage/data/tariffs_{any}.json`: tarifes i tipus de l'any (editables mentre és l'any actual).
+ * - `storage/data/season_{any}.json`: còpia fixa de la temporada quan acaba (setmanes, tarifes i tipus).
+ *   Els imports d'aquelles inscripcions es calculen amb aquesta còpia, no amb l'any actual.
+ * - `storage/backups/seasons/season_{any}.json`: còpia de seguretat de la còpia fixa.
+ *   Si desapareix `season_{any}.json` es restaura des d'aquí, i si desapareix `tariffs_{any}.json`
+ *   es regenera a partir de la còpia fixa (que conté les tarifes completes).
+ * Les inscripcions de l'any actual fan servir el catàleg en viu (`catalog`).
  */
-export function createSeasons({ store, catalog, config }) {
+export function createSeasons({ store, catalog, config, log = console }) {
   const dir = store.dirs.data;
+  const backupDir = path.join(store.dirs.root, 'backups', 'seasons');
   const past = new Map(); // any -> catàleg congelat
   const tariffsFile = (y) => path.join(dir, `tariffs_${y}.json`);
   const frozenFile = (y) => path.join(dir, `season_${y}.json`);
+  const backupFile = (y) => path.join(backupDir, `season_${y}.json`);
+  const exists = (f) => fs.access(f).then(() => true, () => false);
+
+  async function writeIfMissing(file, obj) {
+    if (await exists(file)) return false;
+    await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+    await store.writeJSON(file, obj);
+    return true;
+  }
 
   async function freeze(y) {
-    const existing = await store.readJSON(frozenFile(y), null);
-    if (existing) return existing;
     const t = await store.readJSON(tariffsFile(y), null);
     if (!t) return null;
     const base = await loadCatalog(config.catalogFile, { year: y, tz: config.timezone });
@@ -31,20 +43,37 @@ export function createSeasons({ store, catalog, config }) {
       casal_types: tmp.casal_types,
       casal_types_all: tmp.casal_types_all,
     };
-    await store.writeJSON(frozenFile(y), snap);
+    await writeIfMissing(frozenFile(y), snap);
     return snap;
   }
 
-  /** En arrencar: congela les temporades passades que encara no ho estiguin. */
+  /**
+   * En arrencar: congela les temporades passades que encara no ho estiguin, restaura el que s'hagi esborrat
+   * i manté la còpia de seguretat. No sobreescriu mai una còpia fixa existent.
+   */
   async function load() {
-    const names = await (await import('node:fs/promises')).readdir(dir);
-    for (const n of names) {
-      const m = /^tariffs_(\d{4})\.json$/.exec(n);
-      if (!m) continue;
-      const y = Number(m[1]);
+    const years = new Set();
+    for (const d of [dir, backupDir]) {
+      if (!(await exists(d))) continue;
+      for (const n of await fs.readdir(d)) {
+        const m = /^(?:tariffs|season)_(\d{4})\.json$/.exec(n);
+        if (m) years.add(Number(m[1]));
+      }
+    }
+    for (const y of [...years].sort()) {
       if (y >= catalog.year) continue;
-      const snap = await freeze(y);
-      if (snap) past.set(y, { ...catalog, year: y, weeks: snap.weeks, tariffs: snap.tariffs, casal_types: snap.casal_types, casal_types_all: snap.casal_types_all });
+      let snap = await store.readJSON(frozenFile(y), null);
+      const bak = await store.readJSON(backupFile(y), null);
+      if (!snap && bak) {
+        snap = bak;
+        await store.writeJSON(frozenFile(y), snap);
+        log.warn?.(`[temporades] restaurada la còpia fixa de ${y} des de la còpia de seguretat`);
+      }
+      if (!snap) snap = await freeze(y);
+      if (!snap) continue;
+      if (await writeIfMissing(tariffsFile(y), snap.tariffs)) log.warn?.(`[temporades] regenerat tariffs_${y}.json a partir de la còpia fixa`);
+      if (await writeIfMissing(backupFile(y), snap)) log.log?.(`[temporades] còpia de seguretat de ${y} desada a storage/backups/seasons`);
+      past.set(y, { ...catalog, year: y, weeks: snap.weeks, tariffs: snap.tariffs, casal_types: snap.casal_types, casal_types_all: snap.casal_types_all });
     }
     return past;
   }

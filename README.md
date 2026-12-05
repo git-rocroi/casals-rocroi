@@ -163,7 +163,8 @@ Cap dada de negoci està fixada al codi: l'admin pot canviar des de `#/admin/tar
 - Cada temporada té les seves tarifes a `storage/data/tariffs_{any}.json`. Quan una temporada acaba (en arrencar el servidor amb un any nou), es desa una còpia fixa `storage/data/season_{any}.json` amb les setmanes, les tarifes i els tipus.
 - Els imports de les inscripcions d'una temporada passada es calculen amb la seva còpia fixa, no amb les tarifes ni les dates de l'any actual. Així els totals, els pendents i els exports d'anys anteriors no canvien.
 - El filtre de setmana de les llistes i l'exportació setmanal fan servir la temporada actual si no se n'indica cap (les setmanes es repeteixen cada any).
-- Pendent: les etiquetes de setmana de l'Excel de la selecció i del CSV encara surten de la temporada actual.
+- El CSV i l'Excel de la selecció fan servir les etiquetes de setmana de la temporada de cada inscripció. Si la selecció té més d'una temporada, les columnes de setmana porten l'any al títol.
+- **Còpies de seguretat de les temporades:** `storage/backups/seasons/season_{any}.json`. Si s'esborra `season_{any}.json` o `tariffs_{any}.json` d'una temporada passada, en arrencar el servidor es restaura (la còpia fixa conté les tarifes completes). Les còpies de seguretat no es sobreescriuen automàticament.
 
 ## Calendari i tancament de setmanes
 - Les setmanes, el tipus de casal i el dinar es trien al **pas 3 (Logística)**. El pas 6 (Contractació) només revisa el calendari i genera el pressupost.
