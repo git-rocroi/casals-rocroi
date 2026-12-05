@@ -1430,7 +1430,7 @@ async function tariffsView() {
     const row = (x) => h('tr', { class: x.active === false ? 'muted' : '' },
       h('td', {}, textIn(() => x.label, (v) => (x.label = v), { placeholder: 'p. ex. Samarreta oficial' })),
       h('td', {}, numIn(() => x.price, (v) => (x.price = v))),
-      h('td', {}, h('select', { onchange: (e) => (x.unit = e.target.value) }, h('option', { value: 'inscripcio', selected: x.unit !== 'setmana' }, 'Per inscripció'), h('option', { value: 'setmana', selected: x.unit === 'setmana' }, 'Per setmana de casal'), h('option', { value: 'dinar_setmana', selected: x.unit === 'dinar_setmana' }, 'Per setmana de dinar'), h('option', { value: 'dinar_dia', selected: x.unit === 'dinar_dia' }, 'Per dia de dinar'))),
+      h('td', {}, h('select', { onchange: (e) => (x.unit = e.target.value) }, h('option', { value: 'inscripcio', selected: !['setmana', 'dinar_setmana', 'dinar_dia'].includes(x.unit) }, 'Per inscripció'), h('option', { value: 'setmana', selected: x.unit === 'setmana' }, 'Per setmana de casal'), h('option', { value: 'dinar_setmana', selected: x.unit === 'dinar_setmana' }, 'Per setmana de dinar'), h('option', { value: 'dinar_dia', selected: x.unit === 'dinar_dia' }, 'Per dia de dinar'))),
       h('td', {}, h('label', {}, h('input', { type: 'checkbox', checked: x.active !== false, onchange: (e) => (x.active = e.target.checked) }), ' Actiu')));
     return h('div', { class: 'card' }, h('h2', {}, 'Extres (samarreta, material, menús…)'),
       h('p', { class: 'muted small' }, 'Productes que la família pot afegir al pressupost, amb preu fix per inscripció o per cada setmana de casal. Els inactius no es mostren a les famílies. No s\'esborren: així el històric de pressupostos i factures es manté.'),
