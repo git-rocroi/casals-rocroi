@@ -2,6 +2,14 @@ import { t, LANG_OPTIONS, getLang, setLang, setForceCa } from './i18n.js';
 import { FAMILY } from './i18n-family.js';
 import { FR } from './i18n-family-fr.js';
 import { EN } from './i18n-family-en.js';
+
+/** Text traduït amb els percentatges de descompte actuals (en lloc del 10% escrit a mà). */
+const tPct = (text, ...vals) => {
+  let i = 0;
+  return t(text).replace(/\d+(?=[  ]?%)/g, (n) => (i < vals.length ? String(vals[i++]) : n));
+};
+const pctMono = () => state.catalog?.discounts?.monoparental_percent ?? 10;
+const pctGerma = () => state.catalog?.discounts?.germans_percent ?? 10;
 setLang(getLang());
 // SPA sense dependències. Cap innerHTML: tot el contingut dinàmic es crea amb nodes DOM (anti-XSS).
 
@@ -630,7 +638,7 @@ function stepDocs(ctx) {
     expired.length ? h('div', { class: 'note bad' }, h('strong', {}, t('⚠ Document caducat: ')), expired.map((k) => t(DOC_SHORT[k] ?? k)).join(', '),
       t('. Cal pujar-ne un de vigent amb la nova data de caducitat (o corregir la data si s\'havia escrit malament).')) : null,
     h('div', { class: 'note info' }, t('Formats: PDF, JPG o PNG, màxim '), fmtSize(state.catalog.max_upload_bytes), t(' per fitxer. Els documents es guarden xifrats i només els pot veure la teva família i l\'organització.')),
-    r.es_familia_monoparental === null ? fYesNo(ctx, 'es_familia_monoparental', t('Família monoparental?'), { hint: t('Si ho és, podràs adjuntar el document acreditatiu per optar al 10% de descompte (validat per l\'organització).') }) : null,
+    r.es_familia_monoparental === null ? fYesNo(ctx, 'es_familia_monoparental', t('Família monoparental?'), { hint: tPct('Si ho és, podràs adjuntar el document acreditatiu per optar al 10% de descompte (validat per l\'organització).', pctMono()) }) : null,
     visible.map(row));
 }
 
@@ -649,9 +657,9 @@ async function dashboardView() {
     const finish = (v) => { bg.remove(); resolve(v); };
     const bg = h('div', { class: 'modal-bg' },
       h('div', { class: 'modal' },
-        askMono ? yn('es_familia_monoparental', t('Família monoparental?'), t('Si ho és, podràs adjuntar el document acreditatiu per optar al 10% de descompte (validat per l\'organització).')) : null,
+        askMono ? yn('es_familia_monoparental', t('Família monoparental?'), tPct('Si ho és, podràs adjuntar el document acreditatiu per optar al 10% de descompte (validat per l\'organització).', pctMono())) : null,
         askGerma ? yn('es_germa', t('És germà o germana dels altres participants de la teva família?'),
-          t('Si hi ha més d\'un germà o germana participant al campus, el segon i següents tenen un 10% de descompte sobre el preu del casal (als dinars no s\'aplica).')) : null,
+          tPct('Si hi ha més d\'un germà o germana participant al campus, el segon i següents tenen un 10% de descompte sobre el preu del casal (als dinars no s\'aplica).', pctGerma())) : null,
         askGerma ? h('p', { class: 'small muted' }, t('Cosins o grups d\'amics no compten.')) : null,
         h('div', { class: 'row tight' },
           h('button', { class: 'accent', type: 'button', onclick: () => (complete() ? finish({ ...ans }) : toast(t('Cal respondre Sí o No'), true)) }, t('Crea la inscripció')),
@@ -738,7 +746,7 @@ async function wizardView(id, step) {
           h('li', {}, t('En els 6 dies previs a l\'inici, només per baixa mèdica amb certificat: devolució del 100% de la setmana afectada.')),
           h('li', {}, t('Baixes un cop iniciat el casal: es perd el 100% de l\'import. Per malaltia amb certificat mèdic, es retornen les setmanes no realitzades (no els dies sols).')),
           h('li', {}, t('Pagament de la inscripció: com a màxim el dimecres de la setmana anterior a l\'inici. Si es paga més tard, hi ha un recàrrec del 20%, segons disponibilitat de places.')),
-          h('li', {}, t('Descomptes: 10% a partir del segon germà o germana al campus i 10% per a famílies monoparentals (amb document acreditatiu). S\'apliquen sobre el preu del casal, no sobre el menjador.'))),
+          h('li', {}, tPct('Descomptes: 10% a partir del segon germà o germana al campus i 10% per a famílies monoparentals (amb document acreditatiu). S\'apliquen sobre el preu del casal, no sobre el menjador.', pctGerma(), pctMono()))),
         h('p', { class: 'small' }, t('Document complet de condicions: '), h('a', { href: 'https://images.rocroi.com/wp-content/uploads/2026/02/A-CAT-VNG-CASALS-INFO-GEN-ADMIN-Y-COND-2026.pdf', target: '_blank', rel: 'noopener' }, t('consulta-ho aquí')))),
       h('h3', {}, t('Consentiments')),
       fCheck(c, 'accepta_privacitat', [t('Sí, accepto la '), h('a', { href: 'https://rocroi.com/ca/politica-privacitat.html', target: '_blank', rel: 'noopener' }, t('Política de Privacitat')), ' i ', h('a', { href: 'https://rocroi.com/ca/cookies.html', target: '_blank', rel: 'noopener' }, 'cookies'), t(' de rocroi.com')], { req: true }),
@@ -1503,7 +1511,8 @@ async function tariffsView() {
         h('div', { class: 'row' },
           h('label', { class: 'field' }, 'Dinar, setmana completa (€)', numIn(() => t.lunch.per_week, (v) => (t.lunch.per_week = v))),
           h('label', { class: 'field' }, 'Dinar, dia solt (€)', numIn(() => t.lunch.per_day, (v) => (t.lunch.per_day = v))),
-          h('label', { class: 'field' }, 'Descompte família monoparental (%)', numIn(() => t.discounts.monoparental_percent, (v) => (t.discounts.monoparental_percent = v)))),
+          h('label', { class: 'field' }, 'Descompte família monoparental (%)', numIn(() => t.discounts.monoparental_percent, (v) => (t.discounts.monoparental_percent = v))),
+          h('label', { class: 'field' }, 'Descompte germans (%)', numIn(() => t.discounts.germans_percent, (v) => (t.discounts.germans_percent = v)))),
         h('h3', {}, 'Percentatge del preu setmanal segons els dies d\'assistència'),
         h('p', { class: 'small muted' }, 'Una setmana de matí on l\'infant va només uns dies es cobra aquest percentatge del preu setmanal (1 dia, 2 dies...). 4 o 5 dies = setmana completa.'),
         h('div', { class: 'row' }, [1, 2, 3, 4, 5].map((k) => h('label', { class: 'field' }, `${k} ${k === 1 ? 'dia' : 'dies'} (%)`, numIn(() => t.dies_pct[k], (v) => (t.dies_pct[k] = v)))))),

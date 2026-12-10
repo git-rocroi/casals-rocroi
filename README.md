@@ -145,8 +145,9 @@ Cap dada de negoci està fixada al codi: l'admin pot canviar des de `#/admin/tar
 - **Dades de l'organització** (fiscals, IBAN, IVA, textos) i **servidor de correu SMTP** (la contrasenya es desa xifrada; si no n'hi ha, es fan servir les variables SMTP_* del `.env`).
 
 ## Descomptes
-- **Monoparental 10 %**: només quan l'admin valida el document (un de sol per família, compartit per tots els germans).
-- **Germans 10 %**: a partir del segon germà elegible. Els germans es detecten automàticament, però el tutor ha de confirmar-ho a l'alta del segon infant (els cosins i altres infants no compten). Només té descompte si el germà fa el casal de dia sencer.
+- **Monoparental 10 %** (editable a Tarifes i configuració): només quan l'admin valida el document (un de sol per família, compartit per tots els germans).
+- **Germans 10 %** (editable a Tarifes i configuració): a partir del segon germà elegible.
+- Els dos descomptes s'apliquen només sobre el preu del casal: mai sobre el menjador (dinars), els extres ni la inscripció. Els germans es detecten automàticament, però el tutor ha de confirmar-ho a l'alta del segon infant (els cosins i altres infants no compten). Només té descompte si el germà fa el casal de dia sencer.
 - **Monoparental + germans 20 %** (els dos descomptes sumats).
 - Els descomptes familiars només s'apliquen al **preu del casal** (no als dinars ni als extres).
 - **Codis de descompte** (10, 15, 20, 25 o 50 %): l'admin els genera a `#/admin/codis` i els pot desactivar. La família els aplica al pas de contractació, abans de generar el pressupost. Són per a tothom i tenen usos il·limitats. L'admin els pot treure d'una inscripció des de la fitxa (per mal ús o error).

@@ -133,6 +133,24 @@ test('germans al campus: a partir del segon 10%; monoparental + germans 20%; nom
   assert.equal(soloMono.dte_origen, 'monoparental');
 });
 
+test('descomptes de família editables des de l\'admin: germans i monoparental; valors fora de rang no es desen', () => {
+  const { next, errors } = mergeTariffs(DEF, { discounts: { germans_percent: 15, monoparental_percent: 12 } });
+  assert.equal(errors.length, 0);
+  assert.equal(next.discounts.germans_percent, 15);
+  assert.equal(next.discounts.monoparental_percent, 12);
+  assert.ok(mergeTariffs(DEF, { discounts: { germans_percent: 120 } }).errors.length);
+  // valors antics sense la clau: es completen amb el 10% per defecte
+  const old = structuredClone(DEF);
+  delete old.discounts.germans_percent;
+  assert.equal(mergeTariffs(old, {}).next.discounts.germans_percent, 10);
+  // el percentatge nou s'aplica al segon germà, només sobre el casal
+  const cat15 = { tariffs: next, weeks };
+  const base = rec({ tipus_casal: 'MATÍ C.VELA', setmanes_mati: W(2), requereix_dinar: true, dinar_setmanes_completes: W(2) });
+  const segon = computeEconomy(withTier(base, 'pvp'), cat15, '2026-07-01', 1);
+  assert.equal(segon.dte_percentatge, 15);
+  assert.ok(Math.abs(segon.descompte - (segon.preu_casal - segon.descompte_tot_dia) * 0.15) < 0.011);
+});
+
 test('baixes per dies: el cost del dia surt del preu; la penalització es deu; sense baixes no canvia res', () => {
   const base = rec({ tipus_casal: 'MATÍ C.VELA', setmanes_mati: W(2), requereix_dinar: true, dinar_setmanes_completes: W(2) });
   const p = withTier(base, 'pvp');

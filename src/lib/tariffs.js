@@ -18,7 +18,7 @@ export function shiftYears(t, toYear) {
 
 /**
  * Valida un cos de modificació i el fusiona sobre les tarifes actuals. Només es poden canviar:
- * dates de les tarifes, preus (mateixa forma que els actuals), preus del dinar i % de monoparental.
+ * dates de les tarifes, preus (mateixa forma que els actuals), preus del dinar i % de monoparental i de germans.
  * La resta (grups, assignació tipus->grup) no es toca des de l'API.
  */
 /** Tipus de casal: base (catalog.json) + afegits per l'admin; els inactius no es mostren a les famílies. */
@@ -63,9 +63,13 @@ export function mergeTariffs(cur, input, { casalTypes = Object.keys(cur.type_gro
       if (v !== undefined) next.dies_pct[k] = v;
     }
   }
-  if (p.discounts && 'monoparental_percent' in p.discounts) {
-    const v = num(p.discounts.monoparental_percent, 'Descompte monoparental (%)', { max: 100 });
-    if (v !== undefined) next.discounts.monoparental_percent = v;
+  next.discounts = { monoparental_percent: 10, germans_percent: 10, ...(next.discounts ?? {}) };
+  if (p.discounts && typeof p.discounts === 'object') {
+    for (const [k, label] of [['monoparental_percent', 'Descompte monoparental (%)'], ['germans_percent', 'Descompte germans (%)']]) {
+      if (!(k in p.discounts)) continue;
+      const v = num(p.discounts[k], label, { max: 100 });
+      if (v !== undefined) next.discounts[k] = v;
+    }
   }
   if (Array.isArray(p.tiers)) {
     for (const t of next.tiers.slice(0, -1)) {

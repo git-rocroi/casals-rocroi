@@ -9,7 +9,7 @@ export const DOCS = {
   identitat_infant: { base: 'dni_infant', label: "Document d'identitat de l'infant (DNI/NIE/Passaport/Llibre de família)", required: true, expires: true },
   cat_salut: { base: 'cat_salut', label: "Carnet de CatSalut de l'infant", required: true, expires: true },
   autoritzacio: { base: 'autoritzacio', label: "Fitxa d'autorització cumplimentada i signada", required: true },
-  monoparental: { base: 'monoparental', label: 'Document acreditatiu família monoparental (10% de descompte)', expires: true },
+  monoparental: { base: 'monoparental', label: 'Document acreditatiu família monoparental (descompte de família)', expires: true },
   justificants_pagament: { base: 'justificant_pagament', label: 'Justificants de pagament', multiple: true },
 };
 
